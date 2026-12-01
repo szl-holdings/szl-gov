@@ -151,6 +151,9 @@ def main(argv=None):
         if args.output.is_symlink():
             raise witness.InvalidEvidence("OUTPUT_SYMLINK")
         witness._atomic_write(args.output, raw)
+        for row in result["requests"]:
+            fields = {key: row[key] for key in ("surface", "http_status", "state", "reason")}
+            print("route " + json.dumps(fields, sort_keys=True))
         print(f"{result['status']}: {sum(x['state']=='PASS' for x in result['requests'])}/{len(TARGETS)}"
               " public policy observations; settlement=UNVERIFIED revenue=NO_CLAIM")
         return 0 if result["status"] == "POLICY_CHALLENGES_OBSERVED" else 2

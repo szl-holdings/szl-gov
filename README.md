@@ -44,11 +44,11 @@ python3 tools/build_ledgers.py && python3 tools/tier_spaces.py   # rebuild the l
 Today these exit 0, 2, 0, 3, 6 and 0. Rebuilt ledgers are byte-identical to the committed ones
 (`tests/test_ledgers_reproducible.py`).
 
-Per-call (x402) prices live in one place, [`pricing/catalog.yaml`](pricing/README.md). Both of
-these exit 0 today; the first fails on any disagreement with the exported gateway rules:
+Per-call (x402) prices live in one place, [`pricing/catalog.yaml`](pricing/README.md). Use these offline
+checks to compare the catalog with its November 13 rules export and verify the generated files:
 
 ```bash
-python3 tools/pricing_catalog.py check --rules pricing/snapshots/monetization-rules-2026-11-12.redacted.json
+python3 tools/pricing_catalog.py check --rules pricing/snapshots/monetization-rules-2026-11-13.redacted.json
 python3 tools/pricing_catalog.py generate --check   # manifest, /pricing table, README snippets
 ```
 
