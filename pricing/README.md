@@ -73,7 +73,7 @@ only: no price id and no secret. Amounts in the table are atomic USDC
 ```bash
 # Does the catalog agree with a rules export? (exit 0 agree, 1 disagree, 2 unreadable)
 python3 tools/pricing_catalog.py check \
-  --rules pricing/snapshots/monetization-rules-2026-11-12.redacted.json
+  --rules pricing/snapshots/monetization-rules-2026-11-13.redacted.json
 
 # Regenerate pricing/generated/ (or --check that the committed files are current)
 python3 tools/pricing_catalog.py generate

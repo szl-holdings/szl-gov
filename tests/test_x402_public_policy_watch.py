@@ -173,3 +173,26 @@ def test_no_host_or_url_inputs_and_fixed_targets():
         ("inference", "https://inference.a-11-oy.com/v1/completions", "paid"),
         ("chat", "https://a-11-oy.com/v1/chat/", "paid"),
     }
+
+
+def test_cli_reports_distinct_route_failures_and_preserves_exit_code(tmp_path, monkeypatch, capsys):
+    stale = {**CATALOG, "as_of": "2000-01-01T00:00:00Z"}
+    catalog = tmp_path / "catalog.json"
+    catalog.write_text(json.dumps(stale), encoding="utf-8")
+    chat = watch.TARGETS[3][1]
+    cases = scenarios({chat: Response(chat, 404, {"PAYMENT-REQUIRED": "PRIVATE_HEADER_CANARY"})})
+    transport = OfflineTransport(cases)
+    monkeypatch.setattr(watch.urllib.request, "build_opener", lambda *args: transport)
+    output = tmp_path / "receipt.json"
+
+    assert watch.main(["--catalog", str(catalog), "--output", str(output)]) == 2
+    report = json.loads(output.read_text(encoding="utf-8"))
+    lines = capsys.readouterr().out.splitlines()
+    routes = [json.loads(line.removeprefix("route ")) for line in lines if line.startswith("route ")]
+    assert routes == [{key: row[key] for key in ("surface", "http_status", "state", "reason")}
+                      for row in report["requests"]]
+    assert [(row["http_status"], row["reason"]) for row in routes[2:]] == [
+        (402, "CATALOG_STALE_OR_FUTURE"), (404, "PAID_CHALLENGE_UNAVAILABLE"),
+    ]
+    assert "FAIL_CLOSED: 2/4" in lines[-1]
+    assert "PRIVATE_HEADER_CANARY" not in "\n".join(lines)
