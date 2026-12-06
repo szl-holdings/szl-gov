@@ -276,7 +276,11 @@ def _apply_tamper(env: dict, mode: str, wrong_pem: str):
         return {**env, "payload": base64.b64encode(body).decode()}, None
     if mode == "sig":
         sig = env["signatures"][0]["sig"]
-        flipped = ("A" if sig[-1] != "A" else "B") + sig[1:]
+        # Replace the first base64 char with one that is guaranteed to differ,
+        # so the decoded signature bytes always change (a same-char swap would
+        # be a no-op tamper 1/64 of the time on fresh keys; flaky and dishonest).
+        new_first = "A" if sig[0] != "A" else "B"
+        flipped = new_first + sig[1:]
         return {**env, "signatures": [{**env["signatures"][0], "sig": flipped}]}, None
     if mode == "swap_key":
         return env, wrong_pem
