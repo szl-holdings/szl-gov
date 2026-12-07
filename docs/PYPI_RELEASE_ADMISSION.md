@@ -1,20 +1,33 @@
 # szl-gov PyPI release admission (source-owned, OIDC only)
 
-**Current disposition (2026-11-17): SOURCE PREPARED, PUBLICATION HOLD.**
+**Current disposition (2026-12-07): PUBLICATION_VERIFIED; PROVENANCE_RECONCILIATION OPEN.**
 
-The canonical PyPI URL `https://pypi.org/project/szl-gov/` and JSON
-endpoint returned HTTP 404 at the latest owner-side inspection. Therefore
-**this package has not been verified as published**. The accepted
-`szl-holdings` organization on PyPI is not itself proof that this particular
-project has a publisher or exists.
+A fresh public readback on 2026-12-07 returned HTTP 200 for
+`https://pypi.org/project/szl-gov/` and `https://pypi.org/pypi/szl-gov/json`.
+PyPI serves `szl-gov==0.1.0), and the GitHub repository has the exact
+`v0.1.0` tag. The package therefore exists publicly and its release version
+matches the source tag. This supersedes the 2026-11-17 404/publication-hold
+observation.
+
+The current readback verified:
+
+- wheel SHA256:
+  `8007ff5cf6965e796f747c32955cd67955aff97f63c94c49a2e3258d36989de0`
+- sdist SHA256:
+  `4f1f42096e4ce4253428eaac0bce4a9cd5abe8a6269b21edc8d0fdef484cc993`
+- PyPI project URLs point to `szl-holdings/szl-gov` and `https://a-11-oy.com`.
+- The wheel metadata reports version `0.1.0`, top-level project identity
+  `szl-gov`, and the expected repository URL.
+
+**Open:** this readback does not by itself prove which Trusted Publisher
+configuration uploaded the files, nor does it prove PEP 740 provenance for
+this release. Keep those as explicit follow-up checks.
 
 ## One release path
 
 - Canonical Python source: `szl-holdings/szl-gov` protected `main`.
-- Package: `szl-gov`; initial candidate version `0.1.0`; top-level import
+- Package: `szl-gov`; released version `0.1.0`; top-level import
   `szl_gov`; source URL bound to the GitHub repository in `pyproject.toml`.
-- Only publish a GitHub Release with exact tag `v0.1.0` *after* source CI and
-  the owner-controlled PyPI pending publisher are admitted.
 - The [workflow](../.github/workflows/publish-pypi.yml) builds both sdist and
   wheel, checks metadata with Twine, enforces tag-to-version exactness, rejects
   duplicate PyPI versions, validates the complete wheel's top-level import in
@@ -24,37 +37,27 @@ project has a publisher or exists.
   byte-identical, versioned SZL publisher copied from the source-owned
   `szl-holdings/szl-receipt` lane. It uses no API key.
 
-**No tag or GitHub Release was created while this document was prepared.
-No API token or private key was accessed or published.**
+The `v0.1.0` tag exists and the public artifacts are present. No API token
+or private key was accessed or published during this reconciliation.
 
-## Pre-publication operator admission
+## Provenance follow-up
 
-1. Confirm PyPI organization `szl-holdings` owns the pending `szl-gov`
-   trusted publisher (repository: `szl-holdings/szl-gov`, workflow:
-   `publish-pypi.yml`, environment: `pypi`). Configure it on PyPI as a
-   **pending publisher** for first upload. Verify the exact owner and package
-   name; never infer these from domain ownership or another published package.
-2. Configure a protected GitHub `pypi` environment, with protected-main
-   admission and owner-reviewed releases; GitHub's environment API returned
-   zero configured environments during the 2026-11-17 inspection.
-3. Require all source checks to pass and a reproducible release-gate build
-   (`python .github/scripts/szl_pypi_release_gate.py --packages
-   szl-gov=.:pypi --repo szl-holdings/szl-gov --event push --ref-type
-   branch --ref-name main --outdir <operator-local-outdir>`).
-4. Publish the exact `v0.1.0` GitHub Release only after steps 1–3. The
-   trusted workflow refuses pre-existing versions, metadata ambiguity or
-   missing signing/publisher authority. Do not relax the gate.
-5. Read back PyPI's project JSON, the sdist and wheel hashes, PEP 740
-   provenance, installed import, project owner and GitHub release; record
-   `PUBLICATION_VERIFIED` only after all match.
+1. Read back the PyPI project metadata and file attestations for `0.1.0`.
+2. Confirm the PyPI Trusted Publisher is bound to
+   `szl-holdings/szl-gov`, workflow `publish-pypi.yml`, and environment
+   `pypi`; record the exact configuration as a receipt.
+3. Compare the two PyPI file hashes above with the tag build artifacts and
+   release-gate receipt from the `v0.1.0` workflow.
+4. Verify the installed import in an isolated environment and record
+   `PUBLICATION_VERIFIED` plus `PROVENANCE_VERIFIED` only after all matches.
+5. If any attestation or source hash differs, open a scoped remediation PR;
+   never overwrite the existing PyPI version.
 
 ## Scope and claims
 
-A local wheel or successful PR CI is **not a PyPI publication**. Package
-publication itself is **not a Hugging Face deployment**, **not Cloudflare
-monetization**, and **not academic peer review**. The Python public-policy
-and POST-method witnesses report HTTP 402 challenges but neither payments
-nor settlements. Hold any investor/publication claim that lacks an exact
-public readback.
+A public PyPI project and a matching GitHub tag do not by themselves prove
+Trusted Publisher configuration, PEP 740 provenance, Hugging Face deployment,
+Cloudflare monetization, or academic peer review. Keep each claim tied to its
+own public readback and receipt.
 
 Upstream canonical publisher: [szl-receipt release workflow](https://github.com/szl-holdings/szl-receipt/blob/main/.github/workflows/publish-pypi.yml).
