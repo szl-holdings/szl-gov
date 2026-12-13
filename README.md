@@ -21,6 +21,10 @@ DSSE/Ed25519-signed `GovernedAction/v1` receipt for that audit with an offline v
 gates whose non-zero exit codes are the open checklist. Pure Python, one runtime dependency
 (`cryptography`, pinned identically in `requirements.txt` and `pyproject.toml`).
 
+## Scope and data boundary
+
+The repository holds a dated, public-only snapshot of the `szl-holdings` GitHub organization and the `SZLHOLDINGS` Hugging Face organization, captured 2026-08-30, together with generated ledgers and signed audit evidence. Pull request #16 later rewrote `audit_data/gh_repos.json` and `audit_data/hf_org_listing.json` to public rows only. The excerpt does not state a clinical scope or data-acceptance policy; whether the repository is non-clinical and whether patient data or PHI are accepted are UNKNOWN.
+
 ## Install
 
 ```bash
@@ -161,6 +165,13 @@ authentication of the referenced evidence or approval to release.
 - `spaces_tiering.json` no longer marks Spaces attested on stage RUNNING or on an unrecorded mobile check (was: 2 "Fully machine-attested")
 - the bootstrap refuses instead of minting a new signing key; the verifier checks statement type and, on request, evidence digests
 - the commercial ledger records the 2026-08-30 price list as withdrawn instead of live
+
+## What this is NOT
+
+- A correct HTTP 402 is not an authorized payment, fulfillment, settlement or revenue.
+- Neither payment witness uses a wallet or calls a facilitator. The POST witness is opt-in with `--execute` and issues only two deliberately invalid requests.
+- The distribution is not public on PyPI yet. HTTP 404 was observed November 17, 2026, and building a wheel or passing CI is not publication.
+- On this checkout, verification with `--evidence-root` exits 2 because the recorded evidence digests predate the public-only rewrites. The signature is intact, but the evidence binding needs a receipt re-signed by the key holder over the current files.
 
 ## License
 
