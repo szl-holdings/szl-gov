@@ -2,7 +2,7 @@
 
 Clears: the governed agent-payment middleware integration waiting in szl-billing.
 
-PR: https://github.com/szl-holdings/szl-billing/pull/20
+PR: `szl-holdings/szl-billing/pull/20` (private repository; link removed)
 Title: feat(x402): governed agent-payment middleware (propose-only)
 State at packet time: OPEN, MERGEABLE.
 
