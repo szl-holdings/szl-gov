@@ -78,8 +78,8 @@ def main(argv=None) -> int:
         return 1
     try:
         statement = R.dsse_verify(env, pk)
-    except (ValueError, KeyError, TypeError, AttributeError):
-        print("FAIL: signature_invalid")
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"FAIL: {error}")   # OPS72 patch: named refusal reason, not a bare label
         return 1
     if (not isinstance(statement, dict) or env.get("payloadType") != R.MEDIA_TYPE
             or statement.get("_type") != R.STATEMENT_TYPE
@@ -89,7 +89,17 @@ def main(argv=None) -> int:
         return 1
 
     pred = statement["predicate"]
-    print("VERIFY: PASS (offline)")
+    _v = getattr(R, "LAST_VERIFICATION", {})
+    _skips = [s for s in _v.get("signatures", []) if s.get("result") == "SKIPPED_NO_KEY"]
+    if _skips:
+        print("VERIFY: PARTIAL (offline) - own-family signature valid; NOT checked (no key held):")
+        for s in _skips:
+            print(f"  skipped:   alg={s.get('alg')} keyid={s.get('keyid')} reason=SKIPPED_NO_KEY")
+        print("  note: PARTIAL is not full verification; hold the other family's key to complete")
+    else:
+        print("VERIFY: PASS (offline)")
+    if _v.get("legacy_mode"):
+        print("  note: legacy no-alg envelope verified in disclosed legacy mode (ed25519 only)")
     print(f"  predicateType: {statement['predicateType']}")
     print(f"  action:        {pred.get('action')}")
     print(f"  truth_state:   {pred.get('truth_state')}")
