@@ -25,6 +25,8 @@ from dataclasses import dataclass, field, asdict
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey, Ed25519PublicKey,
 )
+from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey, ECDSA
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 
 PREDICATE_TYPE = "https://szl.dev/GovernedAction/v1"
@@ -66,7 +68,14 @@ def load_public(pem: str) -> Ed25519PublicKey:
     return serialization.load_pem_public_key(pem.encode())
 
 
-def key_id(pk: Ed25519PublicKey) -> str:
+def key_id(pk) -> str:
+    # OPS72 patch: alg-agile keyid over SPKI DER (exists for BOTH families).
+    return hashlib.sha256(pk.public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo)).hexdigest()[:16]
+
+def legacy_key_id(pk) -> str:
+    # Legacy Raw-based keyid (Ed25519 only); honored for legacy envelopes (migration rule).
     raw = pk.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     return hashlib.sha256(raw).hexdigest()[:16]
 
@@ -92,21 +101,66 @@ def dsse_sign(payload: dict, sk: Ed25519PrivateKey, ptype: str = MEDIA_TYPE) -> 
     return {
         "payloadType": ptype,
         "payload": base64.b64encode(body).decode(),
-        "signatures": [{"keyid": key_id(pk), "sig": base64.b64encode(sig).decode()}],
+        "signatures": [{"keyid": key_id(pk), "alg": "ed25519", "sig": base64.b64encode(sig).decode()}],
     }
 
 
-def dsse_verify(env: dict, pk: Ed25519PublicKey) -> dict:
+LAST_VERIFICATION = {}
+
+def dsse_verify(env: dict, pk) -> dict:
+    # OPS72 patch: alg dispatch with named refusals, fail closed.
+    # alg/keyid are metadata OUTSIDE the PAE-protected bytes (same trust level as
+    # the legacy keyid) - stated per Kimi review flaw 2; any mismatch refuses named.
+    global LAST_VERIFICATION
     body = base64.b64decode(env["payload"])
-    ok = False
+    pae_bytes = _pae(env["payloadType"].encode(), body)
+    results, verified, legacy_mode = [], 0, False
     for s in env.get("signatures", []):
+        alg = s.get("alg")
+        rec = {"keyid": s.get("keyid"), "alg": alg}
+        if alg is None:
+            legacy_mode = True          # disclosed legacy mode: no-alg => ed25519 only
+            alg = "ed25519"
+            rec["legacy_mode"] = True
+        if alg == "ed25519":
+            if not isinstance(pk, Ed25519PublicKey):
+                rec["result"] = "SKIPPED_NO_KEY"   # verifier holds no ed25519 key
+                results.append(rec); continue
+            verify_fn = lambda sig: pk.verify(sig, pae_bytes)
+        elif alg == "ecdsa-p256-sha256":
+            if not isinstance(pk, EllipticCurvePublicKey):
+                rec["result"] = "SKIPPED_NO_KEY"   # verifier holds no P-256 key
+                results.append(rec); continue
+            verify_fn = lambda sig: pk.verify(sig, pae_bytes, ECDSA(hashes.SHA256()))
+        else:
+            rec["result"] = "REFUSED_UNKNOWN_ALG"
+            results.append(rec); continue
+        kid = s.get("keyid")
+        if kid is not None:
+            valid = {key_id(pk)}
+            try:
+                valid.add(legacy_key_id(pk))   # legacy migration rule
+            except Exception:
+                pass
+            if kid not in valid:
+                rec["result"] = "REFUSED_KEYID_MISMATCH"
+                results.append(rec); continue
         try:
-            pk.verify(base64.b64decode(s["sig"]), _pae(env["payloadType"].encode(), body))
-            ok = True
-        except Exception:
-            pass
-    if not ok:
-        raise ValueError("signature_invalid")
+            verify_fn(base64.b64decode(s["sig"]))
+            rec["result"] = "VALID"; verified += 1
+        except Exception as e:
+            rec["result"] = "INVALID"; rec["error"] = type(e).__name__
+        results.append(rec)
+    LAST_VERIFICATION = {"verified_count": verified, "legacy_mode": legacy_mode,
+                         "signatures": results}
+    refused = [r["result"] for r in results if r["result"].startswith("REFUSED")]
+    invalid = [r for r in results if r["result"] == "INVALID"]
+    if refused:
+        raise ValueError("signature_refused: " + ",".join(refused))
+    if invalid:
+        raise ValueError("signature_invalid: " + ",".join(r.get("error", "?") for r in invalid))
+    if verified == 0:
+        raise ValueError("signature_invalid: nothing verified (all SKIPPED_NO_KEY)")
     return json.loads(body)
 
 
