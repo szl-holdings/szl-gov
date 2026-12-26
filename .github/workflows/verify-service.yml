@@ -1,0 +1,45 @@
+name: verify-service
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "service/**"
+      - ".github/workflows/verify-service.yml"
+  pull_request:
+    paths:
+      - "service/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install
+        run: pip install -r service/requirements.txt
+      - name: start service
+        working-directory: service
+        run: |
+          nohup python -m uvicorn app:app --host 127.0.0.1 --port 8901 > ../uvicorn.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:8901/healthz > /dev/null; then echo "service up"; exit 0; fi
+            sleep 1
+          done
+          echo "service did not start"; cat ../uvicorn.log; exit 1
+      - name: conformance (8 cases, self-generating keys)
+        run: python service/conformance.py http://127.0.0.1:8901
+      - name: upload service log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: uvicorn-log
+          path: uvicorn.log
+          if-no-files-found: ignore
