@@ -686,10 +686,16 @@ def probe_engines() -> dict:
     def _c4():
         ops = [["governed_action", _demo_action_attrs()], ["sign_predicate", {}]]
         rep = run_report(ops)
-        raw = R.load_public(rep["key"]["public_pem"]).public_bytes(
-            R.serialization.Encoding.Raw, R.serialization.PublicFormat.Raw
+        # Check the current and legacy identifiers independently of each other.
+        pk = R.load_public(rep["key"]["public_pem"])
+        spki = pk.public_bytes(
+            R.serialization.Encoding.DER, R.serialization.PublicFormat.SubjectPublicKeyInfo
         )
-        return rep["key"]["keyid"] == sha256_hex(raw)[:16], "keyid_idiom_kernel_exact"
+        raw = pk.public_bytes(R.serialization.Encoding.Raw, R.serialization.PublicFormat.Raw)
+        return (
+            rep["key"]["keyid"] == sha256_hex(spki)[:16]
+            and R.legacy_key_id(pk) == sha256_hex(raw)[:16]
+        ), "keyid_idiom_kernel_exact"
 
     def _c5():
         tmp = tempfile.mkdtemp(prefix="szl-gov-c5-")
