@@ -226,7 +226,8 @@ def t_cosigned_receipt_verifies_with_either_key():
         for pk in (pk1, pk2):
             assert R.dsse_verify(_with(env, *order), pk)["predicateType"] == R.PREDICATE_TYPE
             by_key = {s["keyid"]: s["result"] for s in R.LAST_VERIFICATION["signatures"]}
-            assert by_key.pop(R.key_id(pk)) == "VALID"
+            own_result = by_key.pop(R.key_id(pk))
+            assert own_result == "VALID"
             assert list(by_key.values()) == ["SKIPPED_KEYID_MISMATCH"]  # reported, never counted
 
 def t_cosigned_receipt_refused_for_a_third_key():
