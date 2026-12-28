@@ -104,6 +104,30 @@ def test_tampered_payload_fails(signed):
     assert _run(receipt, key) == 1
 
 
+def test_cosigned_receipt_is_partial_and_names_the_key_that_verified(signed, capsys):
+    receipt, key, _, sk = signed
+    env = json.loads(receipt.read_text())
+    other_sk, _ = R.generate_keypair()
+    statement = json.loads(base64.b64decode(env["payload"]))
+    other = R.sign_statement(statement, other_sk)["signatures"][0]
+    receipt.write_text(json.dumps(dict(env, signatures=[other, *env["signatures"]])))
+    assert _run(receipt, key) == 0
+    out = capsys.readouterr().out
+    assert "VERIFY: PARTIAL" in out and "VERIFY: PASS" not in out
+    assert f"keyid={other['keyid']!r} reason=SKIPPED_KEYID_MISMATCH" in out
+    assert f"  keyid:         {R.key_id(sk.public_key())}\n" in out
+
+
+def test_unchecked_signature_metadata_cannot_forge_output_lines(signed, capsys):
+    receipt, key, _, _ = signed
+    env = json.loads(receipt.read_text())
+    env["signatures"].append({"keyid": "x\nVERIFY: PASS (offline)", "alg": "y\nEVIDENCE: PASS", "sig": ""})
+    receipt.write_text(json.dumps(env))
+    assert _run(receipt, key) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert not [line for line in lines if line.startswith(("VERIFY: PASS", "EVIDENCE: PASS"))]
+
+
 def test_usage_error_keeps_exit_64():
     with pytest.raises(SystemExit) as raised:
         verify_receipt.main([])

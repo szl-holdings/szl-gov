@@ -14,6 +14,9 @@ import json
 import pathlib
 import sys
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 if __package__:  # installed wheel: sibling modules live inside the szl_gov package
     from . import receipt as R
@@ -176,6 +179,147 @@ def t_self_audit_receipt_is_DEGRADED_not_VERIFIED():
     pred = R.dsse_verify(env, pk)["predicate"]
     assert pred["truth_state"] == "DEGRADED"
     assert len(pred["limitations"]) >= 4
+
+
+# ---- co-signatures and key/alg binding. Keys below are throwaway, made per test.
+
+def _ec_signed(curve, body_env):
+    """(signature entry labelled P-256, public key) over body_env, by a fresh key on `curve`."""
+    sk = ec.generate_private_key(curve)
+    sig = sk.sign(_pae_of(body_env), ec.ECDSA(hashes.SHA256()))
+    return {"keyid": R.key_id(sk.public_key()), "alg": "ecdsa-p256-sha256",
+            "sig": base64.b64encode(sig).decode()}, sk.public_key()
+
+def _pae_of(env):
+    return R._pae(env["payloadType"].encode(), base64.b64decode(env["payload"]))
+
+def _cosigned():
+    """One statement signed by two Ed25519 keys, plus both public keys."""
+    (sk1, pk1), (sk2, pk2) = R.generate_keypair(), R.generate_keypair()
+    stmt = R.build_statement(_action(), source_rev="test")
+    env = R.sign_statement(stmt, sk1)
+    env["signatures"] += R.sign_statement(stmt, sk2)["signatures"]
+    return env, pk1, pk2
+
+def _refused(env, pk, reason=""):
+    try:
+        R.dsse_verify(env, pk)
+    except (ValueError, KeyError, TypeError, AttributeError) as e:  # what every caller handles
+        assert reason in str(e), f"expected {reason!r}, got {e!r}"
+        return
+    raise AssertionError("envelope was accepted")
+
+def _with(env, *sigs):
+    return dict(env, signatures=list(sigs))
+
+def _broken(sig, **kw):
+    raw = bytearray(base64.b64decode(sig["sig"]))
+    raw[0] ^= 0x01
+    return dict(sig, sig=base64.b64encode(bytes(raw)).decode(), **kw)
+
+def _unlabelled(sig):
+    return {k: v for k, v in sig.items() if k != "keyid"}
+
+def t_cosigned_receipt_verifies_with_either_key():
+    env, pk1, pk2 = _cosigned()
+    for order in (env["signatures"], env["signatures"][::-1]):
+        for pk in (pk1, pk2):
+            assert R.dsse_verify(_with(env, *order), pk)["predicateType"] == R.PREDICATE_TYPE
+            by_key = {s["keyid"]: s["result"] for s in R.LAST_VERIFICATION["signatures"]}
+            assert by_key.pop(R.key_id(pk)) == "VALID"
+            assert list(by_key.values()) == ["SKIPPED_KEYID_MISMATCH"]  # reported, never counted
+
+def t_cosigned_receipt_refused_for_a_third_key():
+    env, _, _ = _cosigned()
+    _refused(env, R.generate_keypair()[1], "REFUSED_KEYID_MISMATCH")
+
+def t_signature_claiming_the_supplied_key_must_verify():
+    env, pk1, _ = _cosigned()
+    own, other = env["signatures"]
+    _refused(_with(env, _broken(own), other), pk1, "signature_invalid")
+    _refused(_with(env, own, _broken(own)), pk1, "signature_invalid")
+    _refused(_with(env, own, dict(other, keyid=own["keyid"])), pk1, "signature_invalid")
+    legacy = dict(_broken(own), keyid=R.legacy_key_id(pk1))
+    _refused(_with(env, own, legacy), pk1, "signature_invalid")
+
+def t_unlabelled_failing_signature_still_refuses():
+    # Without a keyid it cannot be attributed to another signer, so it fails closed.
+    env, pk1, _ = _cosigned()
+    own, other = env["signatures"]
+    _refused(_with(env, own, _unlabelled(other)), pk1, "signature_invalid")
+    _refused(_with(env, own, dict(other, keyid="")), pk1, "signature_invalid")
+    _refused(_with(env, own, dict(other, keyid=5)), pk1, "signature_refused")
+
+def t_empty_keyid_means_no_keyid():
+    # DSSE keyid is an optional hint; common Go signers write it as "".
+    env, pk, _ = _signed()
+    sig = env["signatures"][0]
+    R.dsse_verify(_with(env, _unlabelled(sig)), pk)
+    R.dsse_verify(_with(env, dict(sig, keyid="")), pk)
+
+def t_mislabelled_signature_alone_is_refused():
+    env, pk, _ = _signed()
+    _refused(_with(env, dict(env["signatures"][0], keyid="0" * 16)), pk, "REFUSED_KEYID_MISMATCH")
+
+def t_unknown_alg_refused_unless_it_names_another_key():
+    env, pk, _ = _signed()
+    own = env["signatures"][0]
+    _refused(_with(env, dict(own, alg="rsa")), pk, "REFUSED_UNKNOWN_ALG")
+    _refused(_with(env, own, dict(own, alg="rsa")), pk, "REFUSED_UNKNOWN_ALG")
+    _refused(_with(env, own, _unlabelled(dict(own, alg="rsa"))), pk, "REFUSED_UNKNOWN_ALG")
+    R.dsse_verify(_with(env, own, dict(own, alg="rsa", keyid="0" * 16)), pk)
+
+def t_p256_signature_verifies():
+    env, _, _ = _signed()
+    sig, pk = _ec_signed(ec.SECP256R1(), env)
+    assert R.dsse_verify(_with(env, sig), pk)["predicateType"] == R.PREDICATE_TYPE
+    _refused(_with(env, _broken(sig)), pk, "signature_invalid")
+
+def t_other_curves_refused_under_the_p256_label():
+    env, _, _ = _signed()
+    for curve in (ec.SECP384R1(), ec.SECP521R1(), ec.SECP256K1()):
+        sig, pk = _ec_signed(curve, env)
+        _refused(_with(env, sig), pk, "REFUSED_KEY_ALG_MISMATCH")
+        _refused(_with(env, _unlabelled(sig)), pk, "nothing verified")
+
+def t_mixed_family_cosignature_verifies_with_either_key():
+    env, pk, _ = _signed()
+    sig, ec_pk = _ec_signed(ec.SECP256R1(), env)
+    env["signatures"].append(sig)
+    for key in (pk, ec_pk):
+        R.dsse_verify(env, key)
+        assert sorted(s["result"] for s in R.LAST_VERIFICATION["signatures"]) == ["SKIPPED_NO_KEY", "VALID"]
+
+def t_supplied_keyid_with_the_other_family_alg_refused():
+    env, pk, _ = _signed()
+    own = env["signatures"][0]
+    _refused(_with(env, own, dict(own, alg="ecdsa-p256-sha256")), pk, "REFUSED_KEY_ALG_MISMATCH")
+
+def t_legacy_signature_without_alg():
+    env, pk, _ = _signed()
+    sig = {"keyid": R.legacy_key_id(pk), "sig": env["signatures"][0]["sig"]}
+    R.dsse_verify(_with(env, sig), pk)
+    assert R.LAST_VERIFICATION["legacy_mode"] is True
+    ec_sig, ec_pk = _ec_signed(ec.SECP256R1(), env)
+    del ec_sig["alg"]                                      # no alg means ed25519, never P-256
+    _refused(_with(env, ec_sig), ec_pk)
+    # another signer's legacy entry does not make this verification a legacy one
+    R.dsse_verify(_with(env, env["signatures"][0], dict(sig, keyid="0" * 16)), pk)
+    assert R.LAST_VERIFICATION["legacy_mode"] is False
+
+def t_duplicate_signature_counts_one_key():
+    env, pk, _ = _signed()
+    own = env["signatures"][0]
+    R.dsse_verify(_with(env, own, own, dict(own, keyid=R.legacy_key_id(pk))), pk)
+    assert R.LAST_VERIFICATION["verified_count"] == 1
+
+def t_missing_or_malformed_signatures_refused_without_stale_result():
+    good, pk, _ = _signed()
+    bare = {k: v for k, v in good.items() if k != "signatures"}
+    for env in (bare, *(dict(bare, signatures=s) for s in ([], None, 5, "sig", {"keyid": "x"}, [None], ["x"], [{}]))):
+        R.dsse_verify(good, pk)
+        _refused(env, pk)
+        assert not R.LAST_VERIFICATION.get("verified_count"), f"stale success after {env.get('signatures')!r}"
 
 
 ALL = [v for k, v in sorted(globals().items()) if k.startswith("t_")]

@@ -89,13 +89,14 @@ def main(argv=None) -> int:
         return 1
 
     pred = statement["predicate"]
-    _v = getattr(R, "LAST_VERIFICATION", {})
-    _skips = [s for s in _v.get("signatures", []) if s.get("result") == "SKIPPED_NO_KEY"]
+    _v = R.LAST_VERIFICATION
+    _skips = [s for s in _v["signatures"] if s["result"].startswith("SKIPPED")]
     if _skips:
-        print("VERIFY: PARTIAL (offline) - own-family signature valid; NOT checked (no key held):")
+        print("VERIFY: PARTIAL (offline) - signature by the supplied key valid; NOT checked (no key held):")
         for s in _skips:
-            print(f"  skipped:   alg={s.get('alg')} keyid={s.get('keyid')} reason=SKIPPED_NO_KEY")
-        print("  note: PARTIAL is not full verification; hold the other family's key to complete")
+            # unauthenticated metadata: repr, so it cannot print lines of its own
+            print(f"  skipped:   alg={s['alg']!r} keyid={s['keyid']!r} reason={s['result']}")
+        print("  note: PARTIAL is not full verification; verify again with each other signer's key to complete")
     else:
         print("VERIFY: PASS (offline)")
     if _v.get("legacy_mode"):
@@ -104,7 +105,8 @@ def main(argv=None) -> int:
     print(f"  action:        {pred.get('action')}")
     print(f"  truth_state:   {pred.get('truth_state')}")
     print(f"  completeness:  {pred.get('completeness')}")
-    print(f"  keyid:         {env['signatures'][0].get('keyid')}")
+    _verified_keyid = next(s["keyid"] for s in _v["signatures"] if s["result"] == "VALID")
+    print(f"  keyid:         {_verified_keyid}")
     if pred.get("completeness") != "COMPLETE":
         print("  note: evidence obligations unmet; this receipt does not assert PASS")
 

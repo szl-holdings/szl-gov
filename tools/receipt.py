@@ -25,7 +25,7 @@ from dataclasses import dataclass, field, asdict
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey, Ed25519PublicKey,
 )
-from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey, ECDSA
+from cryptography.hazmat.primitives.asymmetric.ec import ECDSA, SECP256R1, EllipticCurvePublicKey
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 
@@ -110,48 +110,56 @@ LAST_VERIFICATION = {}
 def dsse_verify(env: dict, pk) -> dict:
     # OPS72 patch: alg dispatch with named refusals, fail closed.
     # alg/keyid are metadata OUTSIDE the PAE-protected bytes (same trust level as
-    # the legacy keyid) - stated per Kimi review flaw 2; any mismatch refuses named.
+    # the legacy keyid) - stated per Kimi review flaw 2.
+    #
+    # Co-signature rule. keyid only decides whether an entry is addressed to pk:
+    #   - it names another key: skipped and reported; never counted, never blocking.
+    #     (Anyone can add or strip such an entry, so refusing on it protects nothing.)
+    #   - it names pk, or is absent/empty so the entry cannot be attributed to another
+    #     signer: the entry must verify, otherwise the whole envelope is refused.
+    #     One exception: an entry without keyid for a key family pk is not is skipped.
+    #   - at least one entry must verify with pk.
     global LAST_VERIFICATION
+    LAST_VERIFICATION = {}              # a raise below must not leave an earlier success behind
     body = base64.b64decode(env["payload"])
     pae_bytes = _pae(env["payloadType"].encode(), body)
-    results, verified, legacy_mode = [], 0, False
+    own_keyids = {key_id(pk)}
+    if isinstance(pk, Ed25519PublicKey):
+        own_keyids.add(legacy_key_id(pk))   # legacy migration rule
+    results = []
     for s in env.get("signatures", []):
-        alg = s.get("alg")
-        rec = {"keyid": s.get("keyid"), "alg": alg}
+        alg, kid = s.get("alg"), s.get("keyid")
+        rec = {"keyid": kid, "alg": alg}
+        results.append(rec)
         if alg is None:
-            legacy_mode = True          # disclosed legacy mode: no-alg => ed25519 only
-            alg = "ed25519"
+            alg = "ed25519"             # disclosed legacy mode: no-alg => ed25519 only
             rec["legacy_mode"] = True
         if alg == "ed25519":
-            if not isinstance(pk, Ed25519PublicKey):
-                rec["result"] = "SKIPPED_NO_KEY"   # verifier holds no ed25519 key
-                results.append(rec); continue
-            verify_fn = lambda sig: pk.verify(sig, pae_bytes)
+            alg_fits, verify_args = isinstance(pk, Ed25519PublicKey), ()
         elif alg == "ecdsa-p256-sha256":
-            if not isinstance(pk, EllipticCurvePublicKey):
-                rec["result"] = "SKIPPED_NO_KEY"   # verifier holds no P-256 key
-                results.append(rec); continue
-            verify_fn = lambda sig: pk.verify(sig, pae_bytes, ECDSA(hashes.SHA256()))
+            # The curve is part of the alg: a P-384 key must not verify under this label.
+            alg_fits = isinstance(pk, EllipticCurvePublicKey) and isinstance(pk.curve, SECP256R1)
+            verify_args = (ECDSA(hashes.SHA256()),)
         else:
+            alg_fits, verify_args = None, ()   # unknown alg
+        if kid is not None and not isinstance(kid, str):
+            rec["result"] = "REFUSED_MALFORMED_KEYID"
+        elif kid and kid not in own_keyids:
+            rec["result"] = "SKIPPED_NO_KEY" if alg_fits is False else "SKIPPED_KEYID_MISMATCH"
+        elif alg_fits is None:
             rec["result"] = "REFUSED_UNKNOWN_ALG"
-            results.append(rec); continue
-        kid = s.get("keyid")
-        if kid is not None:
-            valid = {key_id(pk)}
+        elif not alg_fits:
+            # Naming pk with an alg pk cannot have is a failed claim, not another signer.
+            rec["result"] = "REFUSED_KEY_ALG_MISMATCH" if kid else "SKIPPED_NO_KEY"
+        else:
             try:
-                valid.add(legacy_key_id(pk))   # legacy migration rule
-            except Exception:
-                pass
-            if kid not in valid:
-                rec["result"] = "REFUSED_KEYID_MISMATCH"
-                results.append(rec); continue
-        try:
-            verify_fn(base64.b64decode(s["sig"]))
-            rec["result"] = "VALID"; verified += 1
-        except Exception as e:
-            rec["result"] = "INVALID"; rec["error"] = type(e).__name__
-        results.append(rec)
-    LAST_VERIFICATION = {"verified_count": verified, "legacy_mode": legacy_mode,
+                pk.verify(base64.b64decode(s["sig"]), pae_bytes, *verify_args)
+                rec["result"] = "VALID"
+            except Exception as e:
+                rec["result"] = "INVALID"; rec["error"] = type(e).__name__
+    valid = [r for r in results if r["result"] == "VALID"]
+    LAST_VERIFICATION = {"verified_count": 1 if valid else 0,   # distinct keys, not entries
+                         "legacy_mode": any(r.get("legacy_mode", False) for r in valid),
                          "signatures": results}
     refused = [r["result"] for r in results if r["result"].startswith("REFUSED")]
     invalid = [r for r in results if r["result"] == "INVALID"]
@@ -159,8 +167,11 @@ def dsse_verify(env: dict, pk) -> dict:
         raise ValueError("signature_refused: " + ",".join(refused))
     if invalid:
         raise ValueError("signature_invalid: " + ",".join(r.get("error", "?") for r in invalid))
-    if verified == 0:
-        raise ValueError("signature_invalid: nothing verified (all SKIPPED_NO_KEY)")
+    if not valid:
+        if any(r["result"] == "SKIPPED_KEYID_MISMATCH" for r in results):
+            raise ValueError("signature_refused: REFUSED_KEYID_MISMATCH (no signature names the supplied key)")
+        raise ValueError("signature_invalid: nothing verified ("
+                         + ("all SKIPPED_NO_KEY" if results else "no signatures") + ")")
     return json.loads(body)
 
 
