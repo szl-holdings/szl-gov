@@ -49,17 +49,17 @@ Today these exit 0, 2, 0, 3, 6 and 0. Rebuilt ledgers are byte-identical to the 
 (`tests/test_ledgers_reproducible.py`).
 
 Per-call (x402) prices live in one place, [`pricing/catalog.yaml`](pricing/README.md). Use these offline
-checks to compare the catalog with its November 13 rules export and verify the generated files:
+checks to compare the catalog with its December 28 rules export and verify the generated files:
 
 ```bash
-python3 tools/pricing_catalog.py check --rules pricing/snapshots/monetization-rules-2026-11-13.redacted.json
+python3 tools/pricing_catalog.py check --rules pricing/snapshots/monetization-rules-2026-12-28.redacted.json
 python3 tools/pricing_catalog.py generate --check   # manifest, /pricing table, README snippets
 ```
 
 **Developer / investor payment evidence:** the [public GET route-policy witness](docs/X402_CHALLENGE_READBACK.md)
 and [unsigned POST method witness](docs/X402_POST_METHOD_WITNESS.md) separately
-test Cloudflare challenge delivery; both are Python, bounded and fail-closed.
-The POST tool is opt-in (`--execute`) and issues only two deliberately invalid
+check GET availability and POST payment requests. Both fail closed.
+The POST tool is opt-in (`--execute`) and issues only three deliberately invalid
 requests. A correct HTTP 402 is **not** an authorized payment, fulfillment,
 settlement or revenue. Neither witness uses a wallet or calls a facilitator.
 
@@ -169,7 +169,7 @@ authentication of the referenced evidence or approval to release.
 ## What this is NOT
 
 - A correct HTTP 402 is not an authorized payment, fulfillment, settlement or revenue.
-- Neither payment witness uses a wallet or calls a facilitator. The POST witness is opt-in with `--execute` and issues only two deliberately invalid requests.
+- Neither payment witness uses a wallet or calls a facilitator. The POST witness is opt-in with `--execute` and issues only three deliberately invalid requests.
 - The distribution is not public on PyPI yet. HTTP 404 was observed November 17, 2026, and building a wheel or passing CI is not publication.
 - On this checkout, verification with `--evidence-root` exits 2 because the recorded evidence digests predate the public-only rewrites. The signature is intact, but the evidence binding needs a receipt re-signed by the key holder over the current files.
 

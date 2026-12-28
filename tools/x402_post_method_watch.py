@@ -2,7 +2,7 @@
 """Explicitly opted-in, unauthenticated POST challenge witness (no wallet).
 
 A 402 is a price request, not a sale. This module cannot sign, pay, settle,
-transact or authorize a caller. Both request bodies are intentionally invalid.
+transact or authorize a caller. All three request bodies are intentionally invalid.
 It does not follow redirects, consume response bodies, or accept URL inputs.
 """
 from __future__ import annotations
@@ -27,8 +27,9 @@ witness = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(witness)
 
 TARGETS = (
-    ("chat", "https://a-11-oy.com/v1/chat/completions"),
+    ("chat", "https://inference.a-11-oy.com/v1/chat/completions"),
     ("inference", "https://inference.a-11-oy.com/v1/completions"),
+    ("responses", "https://inference.a-11-oy.com/v1/responses"),
 )
 SCHEMA = "szl.x402-post-method-witness/v1"
 INVALID_BODY = b'{"szl_post_method_probe_invalid":true}'
@@ -42,7 +43,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _verify_402(header: str, url: str, catalog: dict, observed_at: str) -> str:
-    """Validate observed POST terms against the GET-priced public reference.
+    """Validate observed POST terms against the POST-priced public reference.
 
     The dated catalog records public prices but does not itself establish
     whether POST is charged. A matching *observed* POST 402 establishes that.
@@ -55,7 +56,7 @@ def _verify_402(header: str, url: str, catalog: dict, observed_at: str) -> str:
         if observed < as_of or observed - as_of > timedelta(days=7):
             return "CATALOG_STALE_OR_FUTURE"
         target = witness._request_target(url)
-        rule = witness._match_catalog_rule(catalog, target, "GET")
+        rule = witness._match_catalog_rule(catalog, target, "POST")
         if rule.get("audience") != "everyone":
             return "AUDIENCE_NEEDS_PROVIDER_PROOF"
         decoded = witness._decode_header(header)
@@ -140,7 +141,7 @@ def snapshot(*, opener, catalog_bytes: bytes, observed_at: str, source_revision:
         "source_revision": source_revision if SHA40.fullmatch(source_revision) else "UNOBSERVED_LOCAL",
         "catalog_sha256": hashlib.sha256(catalog_bytes).hexdigest(),
         "scope": "UNSIGNED_INVALID_BODY_POST_CHALLENGES_ONLY",
-        "catalog_reference_method": "GET",
+        "catalog_reference_method": "POST",
         "status": "POST_CHALLENGES_OBSERVED" if all(r["state"] == "PASS" for r in rows) else "FAIL_CLOSED",
         "authorization": "UNVERIFIED", "origin_fulfillment": "UNVERIFIED",
         "settlement": "UNVERIFIED", "revenue": "NO_CLAIM",
@@ -154,7 +155,7 @@ def main(argv=None):
     parser.add_argument("--catalog", type=Path, default=Path("pricing/generated/x402-pricing.json"))
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--execute", action="store_true",
-                        help="Allow exactly two invalid-body, unsigned production POST requests")
+                        help="Allow exactly three invalid-body, unsigned production POST requests")
     args = parser.parse_args(argv)
     if not args.execute:
         print("FAIL_CLOSED: EXPLICIT_EXECUTE_REQUIRED; no network request", file=sys.stderr)

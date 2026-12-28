@@ -7,9 +7,9 @@
   "read_first": "DRAFT. Do not PATCH Cloudflare. The floor block is today's exact per-call price and stays in force. The upto block is generated and not-yet-applied. Gateway support for scheme upto on this route is UNKNOWN.",
   "source": {
     "price_table": "pricing/price-table.yaml",
-    "price_table_sha256": "7630d3bc89d4ef2cce55505e0fc36b19e7a278e89efe81c2468f844cb504a97d",
+    "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
     "catalog": "pricing/catalog.yaml",
-    "catalog_sha256": "76249533976104d09df741c7581c1421d33296f3b02f649cd966b32fd158da23",
+    "catalog_sha256": "b9c569b8f047444d14fa0143e6519a614337c6e4b70d9c9dce3a219848735bce",
     "generator": "szl-gov tools/price_table.py",
     "fields_from_price_table": [
       "price",
@@ -45,45 +45,23 @@
     "note": "Live exact per-call price. Keep it until a named approval switches the route. This generator does not write to Cloudflare.",
     "rules": [
       {
-        "catalog_id": "chat",
-        "role": "floor",
-        "surface": "OpenAI-compatible chat",
-        "rule_id": "41cee0f88822411baf864bb54e8b4727",
-        "rule_description": "Doctrine chat - Nemotron Estate flagship (everyone, x402)",
-        "zone": "a-11-oy.com",
-        "host": "*",
-        "path_prefixes": [
-          "/v1/chat/"
-        ],
-        "methods": [
-          "GET"
-        ],
-        "audience": "everyone",
-        "expression": "(starts_with(http.request.uri.path, \"/v1/chat/\") and not (http.user_agent contains \"szl-redacted:estate-probe-user-agents:n=6:sha256=85403a2e84f12b652090d8179a750184546c0fb49ba1f30b249fa512fb988e5a\"))",
-        "scheme": "exact",
-        "price": "20000",
-        "price_usd": "0.02",
-        "address": "0x7b133ef996852c223379d6d1245430300970291A",
-        "disposition": "keep-live",
-        "write": false
-      },
-      {
         "catalog_id": "inference-completions-responses",
         "role": "floor",
-        "surface": "completions and responses on the inference host",
+        "surface": "chat, completions and responses",
         "rule_id": "6babfd10032746f7863cda066d95125d",
         "rule_description": "Completions/Responses - Nemotron Estate flagship (everyone, x402) [2026-11-06 leak fix]",
         "zone": "a-11-oy.com",
         "host": "inference.a-11-oy.com",
         "path_prefixes": [
           "/v1/completions",
-          "/v1/responses"
+          "/v1/responses",
+          "/v1/chat/completions"
         ],
         "methods": [
-          "GET"
+          "POST"
         ],
         "audience": "everyone",
-        "expression": "(http.host eq \"inference.a-11-oy.com\" and (starts_with(http.request.uri.path, \"/v1/completions\") or starts_with(http.request.uri.path, \"/v1/responses\")) and http.request.method ne \"OPTIONS\" and not (http.user_agent contains \"szl-redacted:estate-probe-user-agents:n=6:sha256=85403a2e84f12b652090d8179a750184546c0fb49ba1f30b249fa512fb988e5a\"))",
+        "expression": "(http.host eq \"inference.a-11-oy.com\" and (starts_with(http.request.uri.path, \"/v1/completions\") or starts_with(http.request.uri.path, \"/v1/responses\") or starts_with(http.request.uri.path, \"/v1/chat/completions\")) and http.request.method eq \"POST\")",
         "scheme": "exact",
         "price": "20000",
         "price_usd": "0.02",
@@ -98,56 +76,7 @@
     "applied": true,
     "write": false,
     "note": "Charged per-call prices that are not the inference floor. Amounts and pay-to come from the price table. Rule shape is read from the catalog.",
-    "rules": [
-      {
-        "catalog_id": "a11oy-mesh-frontier",
-        "role": "other-per-call",
-        "surface": "a11oy mesh and frontier APIs",
-        "rule_id": "94dc6d8169a84173bf0005bea66e50eb",
-        "rule_description": "Premium API mesh/frontier (bots)",
-        "zone": "a-11-oy.com",
-        "host": "*",
-        "path_prefixes": [
-          "/api/a11oy/v1/mesh/",
-          "/api/a11oy/v1/frontier/"
-        ],
-        "methods": [
-          "GET"
-        ],
-        "audience": "verified_bots",
-        "expression": "((starts_with(http.request.uri.path, \"/api/a11oy/v1/mesh/\") or starts_with(http.request.uri.path, \"/api/a11oy/v1/frontier/\")) and cf.client.bot and not (http.user_agent contains \"szl-redacted:estate-probe-user-agents:n=6:sha256=85403a2e84f12b652090d8179a750184546c0fb49ba1f30b249fa512fb988e5a\"))",
-        "scheme": "exact",
-        "price": "50000",
-        "price_usd": "0.05",
-        "address": "0x7b133ef996852c223379d6d1245430300970291A",
-        "disposition": "keep-live",
-        "write": false
-      },
-      {
-        "catalog_id": "a11oy-attest-ledger",
-        "role": "other-per-call",
-        "surface": "a11oy attest and ledger APIs",
-        "rule_id": "b8026fdb4f0d42c6ba734ddd77e75644",
-        "rule_description": "Premium attest/ledger APIs (bots)",
-        "zone": "a-11-oy.com",
-        "host": "*",
-        "path_prefixes": [
-          "/api/a11oy/v1/attest/",
-          "/api/a11oy/v1/ledger"
-        ],
-        "methods": [
-          "GET"
-        ],
-        "audience": "verified_bots",
-        "expression": "((starts_with(http.request.uri.path, \"/api/a11oy/v1/attest/\") or starts_with(http.request.uri.path, \"/api/a11oy/v1/ledger\")) and cf.client.bot and not (http.user_agent contains \"szl-redacted:estate-probe-user-agents:n=6:sha256=85403a2e84f12b652090d8179a750184546c0fb49ba1f30b249fa512fb988e5a\"))",
-        "scheme": "exact",
-        "price": "25000",
-        "price_usd": "0.025",
-        "address": "0x7b133ef996852c223379d6d1245430300970291A",
-        "disposition": "keep-live",
-        "write": false
-      }
-    ]
+    "rules": []
   },
   "upto": {
     "disposition": "not-yet-applied",
@@ -157,7 +86,6 @@
     "gateway_support": "UNKNOWN",
     "replaces_floor_rules": false,
     "floor_catalog_ids": [
-      "chat",
       "inference-completions-responses"
     ],
     "minimum_atomic": 2000,

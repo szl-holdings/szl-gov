@@ -30,8 +30,9 @@ SCHEMA = "szl.x402-public-policy-witness/v1"
 TARGETS = (
     ("product", "https://a-11-oy.com/", "free"),
     ("proof", "https://a11oy.net/", "free"),
-    ("inference", "https://inference.a-11-oy.com/v1/completions", "paid"),
-    ("chat", "https://a-11-oy.com/v1/chat/", "paid"),
+    ("inference", "https://inference.a-11-oy.com/v1/completions", "post_only"),
+    ("chat", "https://inference.a-11-oy.com/v1/chat/completions", "post_only"),
+    ("responses", "https://inference.a-11-oy.com/v1/responses", "post_only"),
 )
 MAX_CHALLENGE_HEADER = 16384
 SHA40 = re.compile(r"[0-9a-f]{40}\Z")
@@ -73,6 +74,25 @@ def observe(name, url, policy, *, opener, observed_at, catalog, catalog_sha):
         encoded = headers.get("PAYMENT-REQUIRED", "")
         if encoded and (not isinstance(encoded, str) or len(encoded) > MAX_CHALLENGE_HEADER):
             row["reason"] = "CHALLENGE_HEADER_INVALID"
+            return row
+        if policy == "post_only":
+            # A GET cannot attest to a paid POST. Keep the GET-only workflow side-effect free.
+            try:
+                rule = witness._match_catalog_rule(catalog, witness._request_target(url), "POST")
+                if rule["methods"] != ["POST"]:
+                    raise witness.InvalidEvidence("METHOD_DRIFT")
+                date = witness._timestamp(observed_at)
+                age = date - witness._timestamp(catalog["as_of"])
+                if not 0 <= age.total_seconds() <= 7 * 86400:
+                    row["reason"] = "CATALOG_STALE_OR_FUTURE"
+                    return row
+            except (KeyError, TypeError, ValueError, witness.InvalidEvidence):
+                row["reason"] = "CATALOG_ROUTE_MISMATCH"
+                return row
+            if status == 405 and not encoded:
+                row["state"], row["reason"] = "PASS", "GET_METHOD_NOT_ALLOWED"
+            else:
+                row["reason"] = "UNEXPECTED_GET_RESPONSE"
             return row
         if policy == "free":
             if status == 200 and not encoded:
@@ -119,13 +139,14 @@ def snapshot(*, opener, catalog_bytes: bytes, observed_at: str, source_revision:
                 catalog=catalog, catalog_sha=catalog_sha)
         for name, url, policy in TARGETS
     ]
+    scope_get = any(policy == "post_only" for _, _, policy in TARGETS)
     ok = len(rows) == len(TARGETS) and all(row["state"] == "PASS" for row in rows)
     return {
         "schema": SCHEMA, "observed_at": observed_at,
         "source_revision": source_revision if SHA40.fullmatch(source_revision) else "UNOBSERVED_LOCAL",
         "catalog_sha256": catalog_sha,
-        "scope": "PUBLIC_UNAUTHENTICATED_GET_CHALLENGES_ONLY",
-        "status": "POLICY_CHALLENGES_OBSERVED" if ok else "FAIL_CLOSED",
+        "scope": "GET_ONLY_NO_POST_EVIDENCE" if scope_get else "PUBLIC_UNAUTHENTICATED_GET_CHALLENGES_ONLY",
+        "status": ("GET_POLICY_OBSERVED" if scope_get else "POLICY_CHALLENGES_OBSERVED") if ok else "FAIL_CLOSED",
         "provider_rule_readback": "NOT_PERFORMED",
         "authorization": "UNVERIFIED", "settlement": "UNVERIFIED",
         "revenue": "NO_CLAIM", "wallet_used": False,
@@ -156,7 +177,7 @@ def main(argv=None):
             print("route " + json.dumps(fields, sort_keys=True))
         print(f"{result['status']}: {sum(x['state']=='PASS' for x in result['requests'])}/{len(TARGETS)}"
               " public policy observations; settlement=UNVERIFIED revenue=NO_CLAIM")
-        return 0 if result["status"] == "POLICY_CHALLENGES_OBSERVED" else 2
+        return 0 if result["status"] in {"GET_POLICY_OBSERVED", "POLICY_CHALLENGES_OBSERVED"} else 2
     except (OSError, witness.InvalidEvidence) as exc:
         code = exc.code if isinstance(exc, witness.InvalidEvidence) else "IO_UNAVAILABLE"
         print("FAIL_CLOSED: " + code + " settlement=UNVERIFIED revenue=NO_CLAIM", file=sys.stderr)

@@ -36,7 +36,7 @@ class Response:
 
 def encoded_challenge(url, *, amount_delta=0, version=2):
     target = watch.witness._request_target(url)
-    rule = watch.witness._match_catalog_rule(CATALOG, target, "GET")
+    rule = watch.witness._match_catalog_rule(CATALOG, target, "POST")
     payment = CATALOG["payment"]
     value = {
         "x402Version": version, "resource": {"url": url},
@@ -86,11 +86,11 @@ def snapshot(changes=None, catalog=CATALOG, when=OBSERVED):
     return report, transport
 
 
-def test_two_exact_post_routes_match_reference_catalog_without_revenue_claims():
+def test_three_exact_post_routes_match_reference_catalog_without_revenue_claims():
     result, transport = snapshot()
     assert result["status"] == "POST_CHALLENGES_OBSERVED"
-    assert result["catalog_reference_method"] == "GET"
-    assert len(result["requests"]) == len(transport.requests) == 2
+    assert result["catalog_reference_method"] == "POST"
+    assert len(result["requests"]) == len(transport.requests) == 3
     assert all(r["state"] == "PASS" and r["http_status"] == 402 for r in result["requests"])
     assert result["settlement"] == result["authorization"] == "UNVERIFIED"
     assert result["origin_fulfillment"] == "UNVERIFIED"
@@ -154,6 +154,7 @@ def test_cli_is_inert_without_explicit_execute(tmp_path, capsys):
 
 def test_exact_fixed_urls_and_no_generic_or_wallet_routes():
     assert watch.TARGETS == (
-        ("chat", "https://a-11-oy.com/v1/chat/completions"),
+        ("chat", "https://inference.a-11-oy.com/v1/chat/completions"),
         ("inference", "https://inference.a-11-oy.com/v1/completions"),
+        ("responses", "https://inference.a-11-oy.com/v1/responses"),
     )

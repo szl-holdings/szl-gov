@@ -1,5 +1,36 @@
 # x402 v2 unsigned POST method witness
 
+## Current contract as of 28 December 2026
+
+The GET-only workflow expects 200 without a payment challenge on the product
+and proof homepages. For each route below, it expects 405 without a payment
+challenge. Only the separate POST tool tests a payment request.
+
+| Host | POST path | Unpaid response |
+| --- | --- | --- |
+| inference.a-11-oy.com | /v1/chat/completions | 402 |
+| inference.a-11-oy.com | /v1/completions | 402 |
+| inference.a-11-oy.com | /v1/responses | 402 |
+
+Run the following from the repository root. The second command explicitly
+opts into three unsigned requests with intentionally invalid bodies.
+
+~~~sh
+python3 -I -B tools/x402_public_policy_watch.py --output get-result.json
+python3 -I -B tools/x402_post_method_watch.py --execute --output post-result.json
+~~~
+
+The current POST tool compares the live offer to the POST rule, including its
+recipient, amount, asset, network and resource. Neither check authorizes a
+payment or verifies fulfillment. A catalog older than seven days needs a fresh
+provider comparison before the checks can pass again.
+
+## Historical observations before the POST-only rule
+
+The previous routes and counts below describe earlier observations. Use the
+current contract above for operations.
+
+
 This is a **bounded source-owned Cloudflare challenge check**, implemented in
 [Python](../tools/x402_post_method_watch.py), with
 [offline regression tests](../tests/test_x402_post_method_watch.py).
@@ -45,7 +76,7 @@ python tools/x402_post_method_watch.py --execute \
   --output /secure/local/post-method-witness.json
 ```
 
-The explicit `--execute` makes **exactly two bounded HTTPS POSTs** to literal
+The explicit `--execute` makes **exactly three bounded HTTPS POSTs** to literal
 allowlisted resources. The body `{"szl_post_method_probe_invalid":true}` is
 intentionally not a valid inference request. Request headers contain no
 authorization, cookies, `PAYMENT-SIGNATURE`, `X-PAYMENT` or
