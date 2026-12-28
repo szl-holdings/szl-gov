@@ -34,7 +34,8 @@ CHARGED_RULES = (CHAT, INFERENCE, MESH, ATTEST)
 
 @pytest.fixture()
 def catalog():
-    return pc.load_catalog()
+    # Preserve the four-rule fixtures for the historical mutation suite.
+    return pc.load_catalog(ROOT / "pricing/snapshots/catalog-2026-11-13.yaml")
 
 
 @pytest.fixture()
@@ -158,7 +159,8 @@ def test_catalog_counts_match_the_export(catalog, snapshot, changes):
     assert [e["amount_atomic"] for e in catalog["charged"]] == [20000, 20000, 50000, 25000]
 
 
-def test_generated_outputs_are_current(catalog):
+def test_generated_outputs_are_current():
+    catalog = pc.load_catalog()
     digest = pc.catalog_digest()
     for name, body in pc.render_all(catalog, digest).items():
         assert (pc.GENERATED / name).read_text(encoding="utf-8") == body, f"{name} is stale"
@@ -170,7 +172,8 @@ def test_readme_snippet_is_current():
     assert pc.replace_marked_region(readme, snippet) == readme
 
 
-def test_manifest_states_only_what_the_rules_charge(catalog):
+def test_manifest_states_only_what_the_rules_charge():
+    catalog = pc.load_catalog()
     manifest = json.loads((pc.GENERATED / "x402-pricing.json").read_text(encoding="utf-8"))
     assert manifest["schema"] == "szl.x402-pricing/v2"
     assert "honesty_note" not in manifest  # the old manifest claimed to mirror rules it did not
@@ -179,20 +182,21 @@ def test_manifest_states_only_what_the_rules_charge(catalog):
     assert set(paid) == {e["rule_id"] for e in catalog["charged"]}
     for entry in catalog["charged"]:
         assert paid[entry["rule_id"]]["amount_atomic"] == str(entry["amount_atomic"])
-    assert {s["price_usd"] for s in paid.values()} == {"0.02", "0.05", "0.025"}
+    assert {s["price_usd"] for s in paid.values()} == {"0.02"}
     assert all("price_usd" not in s and "amount_atomic" not in s for s in manifest["not_offered_yet"])
     assert manifest["rule_counts"]["rules_defined"] == 18
-    assert manifest["rule_counts"]["rules_enabled"] == 4
+    assert manifest["rule_counts"]["rules_enabled"] == 1
+    assert paid[INFERENCE]["methods"] == ["POST"]
     free = [url for group in manifest["free_surfaces"] for url in group["examples"]]
     assert "https://a-11-oy.com/.well-known/x402-pricing.json" in free
     assert "user_agent" not in json.dumps(manifest)
 
 
-def test_committed_export_carries_no_plain_user_agent_list(snapshot):
+def test_committed_export_carries_no_plain_user_agent_list(snapshot, catalog):
     for zone in snapshot.values():
         for r in (zone.get("result") or {}).get("rules") or []:
             shape = pc.describe(r["expression"])
-            assert shape["exemption"] == {"count": 6, "sha256": pc.load_catalog()["exemptions"][
+            assert shape["exemption"] == {"count": 6, "sha256": catalog["exemptions"][
                 "estate-probe-user-agents"]["sha256"]}
             assert pc.redact_expression(r["expression"]) == r["expression"]  # already redacted
 
@@ -417,7 +421,8 @@ def test_marked_region_replacement():
 
 
 def test_cli_exit_codes(tmp_path, snapshot):
-    assert pc.main(["check", "--rules", str(CURRENT_RULES)]) == 0
+    assert pc.main(["check", "--rules", str(CURRENT_RULES)]) == 1
+    assert pc.main(["check", "--rules", str(ROOT / pc.load_catalog()["sources"]["rules_export"])]) == 0
     assert pc.main(["check", "--rules", str(RULES), "--changes", str(CHANGES)]) == 1
     assert pc.main(["generate", "--check"]) == 0
     assert pc.main(["fmt", "--check"]) == 0
@@ -428,3 +433,47 @@ def test_cli_exit_codes(tmp_path, snapshot):
     broken = tmp_path / "broken.json"
     broken.write_text("{", encoding="utf-8")
     assert pc.main(["check", "--rules", str(broken)]) == 2
+
+
+def test_current_rule_contract():
+    c = pc.load_catalog()
+    snapshot = json.loads((ROOT / c["sources"]["rules_export"]).read_text())
+    assert pc.check(c, snapshot, None) == []
+    entry, = c["charged"]
+    assert entry["rule_id"] == INFERENCE
+    assert entry["host"] == "inference.a-11-oy.com"
+    assert entry["methods"] == ["POST"]
+    assert entry["path_prefixes"] == ["/v1/completions", "/v1/responses", "/v1/chat/completions"]
+    assert entry["amount_atomic"] == 20000
+    tree = pc.parse_expression(rule(snapshot, INFERENCE)["expression"])
+    for host in ("inference.a-11-oy.com", "a-11-oy.com", "api.a-11-oy.com"):
+        for method in pc.HTTP_METHODS:
+            for prefix in entry["path_prefixes"]:
+                for path in (prefix, prefix + "/stream", prefix[:-1]):
+                    expected = host == entry["host"] and method == "POST" and path.startswith(prefix)
+                    req = dict(pc._request("https://" + host + path, False), method=method)
+                    assert pc.evaluate(tree, req) == expected
+
+
+@pytest.mark.parametrize("change", ["method", "also_get", "host", "path", "price", "recipient", "reactivation"])
+def test_current_catalog_rejects_drift(change):
+    c = pc.load_catalog()
+    snapshot = json.loads((ROOT / c["sources"]["rules_export"]).read_text())
+    entry, = c["charged"]
+    active = rule(snapshot, INFERENCE)
+    if change == "method":
+        active["expression"] = active["expression"].replace('"POST"', '"GET"')
+        entry["expression"] = active["expression"]
+    elif change == "also_get":
+        entry["methods"].append("GET")
+    elif change == "host":
+        entry["host"] = "*"
+    elif change == "path":
+        entry["path_prefixes"].pop()
+    elif change == "price":
+        active["price"] = "20001"
+    elif change == "recipient":
+        active["address"] = PRIOR_PAY_TO
+    else:
+        rule(snapshot, CHAT)["enabled"] = True
+    assert pc.check(c, snapshot, None)

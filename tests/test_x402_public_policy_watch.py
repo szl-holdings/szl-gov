@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import pytest
 import json
 import sys
 from datetime import timedelta
@@ -13,9 +14,25 @@ TOOLS = Path(__file__).resolve().parents[1] / "tools"
 sys.path.insert(0, str(TOOLS))
 import x402_challenge_receipt as witness  # noqa: E402
 import x402_public_policy_watch as watch  # noqa: E402
+import pricing_catalog as pricing  # noqa: E402
 
-CATALOG = json.loads((Path(__file__).resolve().parents[1] /
-    "pricing/generated/x402-pricing.json").read_text(encoding="utf-8"))
+# Historical GET challenges stay pinned to the corresponding four-rule snapshot.
+HISTORICAL = pricing.ROOT / "pricing/snapshots/catalog-2026-11-13.yaml"
+CATALOG = pricing.build_manifest(pricing.load_catalog(HISTORICAL), pricing.catalog_digest(HISTORICAL))
+
+
+@pytest.fixture(autouse=True)
+def historical_policy(monkeypatch, request):
+    if request.node.name.startswith("test_current_"):
+        return
+    monkeypatch.setattr(watch, "TARGETS", (
+        ("product", "https://a-11-oy.com/", "free"),
+        ("proof", "https://a11oy.net/", "free"),
+        ("inference", "https://inference.a-11-oy.com/v1/completions", "paid"),
+        ("chat", "https://a-11-oy.com/v1/chat/", "paid"),
+    ))
+
+
 CATALOG_BYTES = json.dumps(CATALOG, sort_keys=True).encode()
 OBSERVED_AT = (witness._timestamp(CATALOG["as_of"]) + timedelta(days=1)).isoformat()
 
@@ -196,3 +213,22 @@ def test_cli_reports_distinct_route_failures_and_preserves_exit_code(tmp_path, m
     ]
     assert "FAIL_CLOSED: 2/4" in lines[-1]
     assert "PRIVATE_HEADER_CANARY" not in "\n".join(lines)
+
+
+@pytest.mark.parametrize("status,header,passed", [
+    (405, {}, True), (200, {}, False), (404, {}, False), (402, {}, False),
+    (405, {"PAYMENT-REQUIRED": "conflicting"}, False), (503, {}, False),
+])
+def test_current_post_only_get_policy(status, header, passed):
+    active = (pricing.GENERATED / "x402-pricing.json").read_bytes()
+    now = witness._timestamp(json.loads(active)["as_of"]) + timedelta(hours=1)
+    assert len(watch.TARGETS) == 5
+    transport = OfflineTransport({
+        url: Response(url, 200) if scope == "free" else Response(url, status, header)
+        for _, url, scope in watch.TARGETS
+    })
+    result = watch.snapshot(opener=transport, catalog_bytes=active, observed_at=now.isoformat(),
+                            source_revision="a" * 40)
+    assert result["scope"] == "GET_ONLY_NO_POST_EVIDENCE"
+    assert result["status"] == ("GET_POLICY_OBSERVED" if passed else "FAIL_CLOSED")
+    assert result["revenue"] == "NO_CLAIM"

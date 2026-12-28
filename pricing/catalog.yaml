@@ -12,18 +12,18 @@
 # Formatting is canonical yamlite: python tools/pricing_catalog.py fmt
 
 schema: szl.pricing-catalog/v1
-as_of: "2026-11-13T22:49:00Z"
+as_of: "2026-12-28T02:34:00Z"
 sources:
-  rules_export: pricing/snapshots/monetization-rules-2026-11-13.redacted.json
-  rules_export_note: "Fresh Cloudflare Monetization Gateway readback on 2026-11-13. The a-11-oy.com export has 16 rules, including the disabled evidence-snapshot rule, and the enabled completions/responses rule explicitly excludes OPTIONS for browser preflight."
+  rules_export: pricing/snapshots/monetization-rules-2026-12-28.redacted.json
+  rules_export_note: Cloudflare API readback on 2026-12-28. Disabled expressions are withheld. Enabled expressions are compared verbatim.
   change_log: pricing/snapshots/monetization-changes-2026-11-06.json
   change_log_note: "Three rules disabled between 2026-11-06T16:27:21Z and 16:27:25Z; each PATCH returned 200 and its before_enabled matched the export."
-  rules_checked_against: "the fresh 2026-11-13 Cloudflare API readback, including the current payout wallet, the OPTIONS exclusion and the disabled evidence-snapshot rule"
+  rules_checked_against: the Cloudflare API readback on 28 December 2026 and unsigned HTTP 402 responses from the three inference endpoints
   catalog_url: "https://github.com/szl-holdings/szl-gov/blob/main/pricing/catalog.yaml"
   authority: The HTTP 402 PAYMENT-REQUIRED response from the gateway is authoritative. This file lists what the exported gateway rules charged at as_of; a rule edited in the Cloudflare dashboard after as_of is not reflected until the catalog is updated and regenerated.
   methods_basis:
-    cloudflare-default: "The rules export records no HTTP method selection. Cloudflare documents that a rule charges GET requests by default (Monetization Gateway docs, Monetization rules, updated 2026-09-30), so GET is listed; whether POST requests are charged is unverified."
-  payment_evidence: "network, asset, asset_name and max_timeout_seconds come from fresh x402 v2 PAYMENT-REQUIRED headers observed on 2026-11-11; the 2026-11-13 Cloudflare API readback records the current pay_to on all 16 a-11-oy.com rules. Live 402 challenges confirm payTo 0x7b13."
+    explicit-post: The active rule selects POST explicitly. Unsigned POST requests to all three paths returned HTTP 402.
+  payment_evidence: The active Cloudflare rule and three x402 v2 payment challenges agree on the exact amount and recipient. The gateway reports USDC on Base.
   wallet_change: "On 2026-11-12 at 11:27 AM ET (16:27 UTC), owner Stephen Lutar confirmed ownership of receiving wallet 0x7b133ef996852c223379d6d1245430300970291A (Base, eip155:8453, USDC). The current Cloudflare readback records that address on all 16 a-11-oy.com rules and both disabled a11oy.net rules. Historical snapshots were not modified."
 policy:
   decided_by: owner
@@ -41,15 +41,11 @@ payment:
   max_timeout_seconds: 3600
 contact: "hello@a-11-oy.com"
 contact_source: the sales address on a-11-oy.com/pricing (szl-holdings/a11oy pages/pricing.html)
-exemptions:
-  estate-probe-user-agents:
-    count: 6
-    sha256: "85403a2e84f12b652090d8179a750184546c0fb49ba1f30b249fa512fb988e5a"
-    note: "Every rule skips requests whose User-Agent contains one of the estate's own probe names. The names are withheld because a user-agent match can be spoofed; the count and digest let the check detect any change to the list."
+exemptions: {}
 zones:
   - zone: a-11-oy.com
     rules_defined: 16
-    rules_enabled: 4
+    rules_enabled: 1
     probe_hosts:
       - a-11-oy.com
       - api.a-11-oy.com
@@ -66,24 +62,8 @@ zones:
     probe_hosts:
       - szlholdings.com
 charged:
-  - id: chat
-    surface: OpenAI-compatible chat
-    rule_id: "41cee0f88822411baf864bb54e8b4727"
-    rule_description: "Doctrine chat - Nemotron Estate flagship (everyone, x402)"
-    zone: a-11-oy.com
-    host: "*"
-    path_prefixes:
-      - /v1/chat/
-    methods:
-      - GET
-    methods_basis: cloudflare-default
-    audience: everyone
-    scheme: exact
-    amount_atomic: 20000
-    exemption: estate-probe-user-agents
-    expression: "(starts_with(http.request.uri.path, \"/v1/chat/\") and not (http.user_agent contains \"szl-redacted:estate-probe-user-agents:n=6:sha256=85403a2e84f12b652090d8179a750184546c0fb49ba1f30b249fa512fb988e5a\"))"
   - id: inference-completions-responses
-    surface: completions and responses on the inference host
+    surface: "chat, completions and responses"
     rule_id: "6babfd10032746f7863cda066d95125d"
     rule_description: "Completions/Responses - Nemotron Estate flagship (everyone, x402) [2026-11-06 leak fix]"
     zone: a-11-oy.com
@@ -91,48 +71,15 @@ charged:
     path_prefixes:
       - /v1/completions
       - /v1/responses
+      - /v1/chat/completions
     methods:
-      - GET
-    methods_basis: cloudflare-default
+      - POST
+    methods_basis: explicit-post
     audience: everyone
     scheme: exact
     amount_atomic: 20000
-    exemption: estate-probe-user-agents
-    expression: "(http.host eq \"inference.a-11-oy.com\" and (starts_with(http.request.uri.path, \"/v1/completions\") or starts_with(http.request.uri.path, \"/v1/responses\")) and http.request.method ne \"OPTIONS\" and not (http.user_agent contains \"szl-redacted:estate-probe-user-agents:n=6:sha256=85403a2e84f12b652090d8179a750184546c0fb49ba1f30b249fa512fb988e5a\"))"
-  - id: a11oy-mesh-frontier
-    surface: a11oy mesh and frontier APIs
-    rule_id: "94dc6d8169a84173bf0005bea66e50eb"
-    rule_description: Premium API mesh/frontier (bots)
-    zone: a-11-oy.com
-    host: "*"
-    path_prefixes:
-      - /api/a11oy/v1/mesh/
-      - /api/a11oy/v1/frontier/
-    methods:
-      - GET
-    methods_basis: cloudflare-default
-    audience: verified_bots
-    scheme: exact
-    amount_atomic: 50000
-    exemption: estate-probe-user-agents
-    expression: "((starts_with(http.request.uri.path, \"/api/a11oy/v1/mesh/\") or starts_with(http.request.uri.path, \"/api/a11oy/v1/frontier/\")) and cf.client.bot and not (http.user_agent contains \"szl-redacted:estate-probe-user-agents:n=6:sha256=85403a2e84f12b652090d8179a750184546c0fb49ba1f30b249fa512fb988e5a\"))"
-  - id: a11oy-attest-ledger
-    surface: a11oy attest and ledger APIs
-    rule_id: b8026fdb4f0d42c6ba734ddd77e75644
-    rule_description: Premium attest/ledger APIs (bots)
-    zone: a-11-oy.com
-    host: "*"
-    path_prefixes:
-      - /api/a11oy/v1/attest/
-      - /api/a11oy/v1/ledger
-    methods:
-      - GET
-    methods_basis: cloudflare-default
-    audience: verified_bots
-    scheme: exact
-    amount_atomic: 25000
-    exemption: estate-probe-user-agents
-    expression: "((starts_with(http.request.uri.path, \"/api/a11oy/v1/attest/\") or starts_with(http.request.uri.path, \"/api/a11oy/v1/ledger\")) and cf.client.bot and not (http.user_agent contains \"szl-redacted:estate-probe-user-agents:n=6:sha256=85403a2e84f12b652090d8179a750184546c0fb49ba1f30b249fa512fb988e5a\"))"
+    exemption: none
+    expression: "(http.host eq \"inference.a-11-oy.com\" and (starts_with(http.request.uri.path, \"/v1/completions\") or starts_with(http.request.uri.path, \"/v1/responses\") or starts_with(http.request.uri.path, \"/v1/chat/completions\")) and http.request.method eq \"POST\")"
 inactive_rules:
   - rule_id: "5303c2e182cd4d8daf974838f0b14f86"
     zone: a-11-oy.com
@@ -190,6 +137,18 @@ inactive_rules:
     zone: a11oy.net
     rule_description: Proof experimental endpoints (bots)
     state: "disabled 2026-11-06T16:27:25Z under the owner policy (change log)"
+  - rule_id: "41cee0f88822411baf864bb54e8b4727"
+    zone: a-11-oy.com
+    rule_description: "Doctrine chat - Nemotron Estate flagship (everyone, x402)"
+    state: disabled in the export
+  - rule_id: "94dc6d8169a84173bf0005bea66e50eb"
+    zone: a-11-oy.com
+    rule_description: Premium API mesh/frontier (bots)
+    state: disabled in the export
+  - rule_id: b8026fdb4f0d42c6ba734ddd77e75644
+    zone: a-11-oy.com
+    rule_description: Premium attest/ledger APIs (bots)
+    state: disabled in the export
 not_offered_yet:
   - id: mcp-tool-calls
     surface: MCP tool calls
@@ -255,8 +214,9 @@ not_offered_yet:
     path_prefixes:
       - /api/v1/evidence-snapshot
     status: not offered yet
-    inactive_rule_ids: []
-    note: No gateway rule exists for this path.
+    inactive_rule_ids:
+      - "8f6c7d526b7c4a42a1075671898474b9"
+    note: The evidence snapshot rule is disabled.
 free:
   - surface: websites
     probes:
@@ -287,11 +247,11 @@ free:
       - "https://a-11-oy.com/.well-known/security.txt"
       - "https://mcp.a-11-oy.com/.well-known/mcp.json"
 limits:
-  - "Methods: the completions/responses rule explicitly excludes OPTIONS for browser preflight. Other rules export no HTTP method selection, and whether POST requests to these paths are charged is unverified."
-  - "Origins: paying clears the gateway only; whether each origin then serves a paid caller without its own credential has not been verified."
+  - This rule matches POST requests by path prefix. GET and OPTIONS are outside its scope. Check the live payment request before paying.
+  - No paid request was submitted. Origin access and successful inference after payment remain unverified.
   - "Eligibility: Cloudflare's Monetization Gateway requires buyers and sellers to be based in the United States."
-  - "Revenue: this catalog records prices, not settlements; it says nothing about whether any payment has settled."
+  - A payment request does not establish settlement or revenue.
 presentation:
   manifest_url: "https://a-11-oy.com/.well-known/x402-pricing.json"
-  as_of_human: "2026-11-13 22:49 UTC"
-  page_intro: "A few machine endpoints answer an unpaid request with HTTP 402 and an x402 payment request, paid in USDC on Base. These are the paths the Cloudflare gateway charges, generated from the estate's canonical price catalog."
+  as_of_human: "2026-12-28 02:34 UTC"
+  page_intro: The gateway requests USDC on Base for POST requests to the inference host. An unpaid request returned HTTP 402 on each of the three paths below.

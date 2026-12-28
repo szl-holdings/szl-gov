@@ -39,12 +39,13 @@ LOOKUP_KEYS = (
 
 @pytest.fixture()
 def table():
-    return pt.load_table()
+    return pt.load_table(ROOT / "pricing/snapshots/price-table-2026-11-13.yaml")
 
 
 @pytest.fixture()
 def catalog():
-    return pc.load_catalog()
+    # Preserve the four-rule fixtures for the historical mutation suite.
+    return pc.load_catalog(ROOT / "pricing/snapshots/catalog-2026-11-13.yaml")
 
 
 def _scaled(text):
@@ -187,6 +188,7 @@ def test_non_canonical_yaml_is_refused(tmp_path):
 
 
 def test_committed_catalog_matches_the_table(table, catalog):
+    assert pt.drift(pt.load_table(), pc.load_catalog()) == []
     assert pt.drift(table, catalog) == []
 
 
@@ -400,7 +402,8 @@ def test_stripe_lookup_keys_are_draft_and_keyless(table):
     assert "divide_by" in stripe["read_first"]
 
 
-def test_generated_files_are_current_and_carry_no_secret(table, catalog):
+def test_generated_files_are_current_and_carry_no_secret():
+    table, catalog = pt.load_table(), pc.load_catalog()
     rendered = pt.render_all(table, catalog, pt.table_digest(), pc.catalog_digest())
     for name, body in rendered.items():
         assert (pt.GENERATED / name).read_text(encoding="utf-8") == body
@@ -439,3 +442,15 @@ def test_cli_reports_drift_and_unreadable_input(tmp_path, catalog):
     assert pt.main(["generate", "--check", "--out", str(out)]) == 1
     assert pt.main(["generate", "--out", str(out)]) == 0
     assert pt.main(["generate", "--check", "--out", str(out)]) == 0
+
+
+def test_active_floor_and_inactive_products():
+    current, current_catalog = pt.load_table(), pc.load_catalog()
+    assert pt.drift(current, current_catalog) == []
+    assert current["floor"]["catalog_entry_ids"] == ["inference-completions-responses"]
+    assert current["floor"]["amount_atomic"] == 20000
+    assert current["payment"]["pay_to"] == PAY_TO
+    assert not current["upto"]["applied"]
+    assert not current["off_peak_policy"]["applied"]
+    current_catalog["charged"][0]["amount_atomic"] += 1
+    assert pt.drift(current, current_catalog)

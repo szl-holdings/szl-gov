@@ -38,7 +38,6 @@ floor:
   scheme: exact
   amount_atomic: 20000
   catalog_entry_ids:
-    - chat
     - inference-completions-responses
   note: Live exact per-call price. Keep it until a named approval switches the route. This generator does not write to Cloudflare.
 minimum_per_call:
@@ -96,19 +95,7 @@ credit_packs:
   - id: usd-200
     amount_atomic: 200000000
 catalog_prices:
-  - id: chat
-    amount_atomic: 20000
-    scheme: exact
-    role: floor
   - id: inference-completions-responses
     amount_atomic: 20000
     scheme: exact
     role: floor
-  - id: a11oy-mesh-frontier
-    amount_atomic: 50000
-    scheme: exact
-    role: other-per-call
-  - id: a11oy-attest-ledger
-    amount_atomic: 25000
-    scheme: exact
-    role: other-per-call

@@ -407,6 +407,9 @@ def describe(expression: str) -> dict:
             out["path_excludes"].append(part.parts[0].literal)
         elif part.kind == "cmp" and part.field == "http.request.method" and part.op == "ne":
             out["method_excludes"].append(part.literal)
+        elif (part.kind == "cmp" and part.field == "http.request.method" and part.op == "eq"
+              and part.literal in HTTP_METHODS and "method" not in out):
+            out["method"] = part.literal
         elif _is_ua_exemption(part) and out["exemption"] is None:
             out["exemption"] = exemption_fingerprint(d.literal for d in _disjuncts(part.parts[0]))
         else:
@@ -551,7 +554,7 @@ def validate_catalog(c: dict) -> None:
         need(entry["scheme"] in SCHEMES, f"{entry['id']}: bad scheme")
         need(isinstance(entry["amount_atomic"], int) and MIN_ATOMIC <= entry["amount_atomic"] <= MAX_ATOMIC,
              f"{entry['id']}: amount outside the gateway's $0.001-$100 range")
-        need(entry["exemption"] in c["exemptions"], f"{entry['id']}: unknown exemption")
+        need(entry["exemption"] == "none" or entry["exemption"] in c["exemptions"], f"{entry['id']}: unknown exemption")
     for entry in c["inactive_rules"]:
         need(entry["rule_id"] not in rule_ids, f"rule {entry['rule_id']} listed twice")
         rule_ids.add(entry["rule_id"])
@@ -638,6 +641,16 @@ def compare(catalog: dict, zones_rules: dict) -> list[str]:
                           "charges enumerated path prefixes")
         if shape["audience"] != entry["audience"]:
             errors.append(f"{key[1]}: audience {shape['audience']} != catalog {entry['audience']}")
+        if shape.get("method"):
+            if (entry["methods"] != [shape["method"]] or shape["method_excludes"]
+                    or entry["methods_basis"] != "explicit-post" or shape["method"] != "POST"):
+                errors.append(f"{key[1]}: explicit method does not match the catalog")
+        elif entry["methods"] != ["GET"] or entry["methods_basis"] != "cloudflare-default":
+            errors.append(f"{key[1]}: missing explicit method condition")
+        if entry["exemption"] == "none":
+            if shape["exemption"] is not None:
+                errors.append(f"{key[1]}: unexpected user-agent exemption")
+            continue
         expected = catalog["exemptions"][entry["exemption"]]
         if shape["exemption"] != {"count": expected["count"], "sha256": expected["sha256"]}:
             errors.append(f"{key[1]}: user-agent exemption differs from catalog exemption {entry['exemption']!r}")
@@ -657,8 +670,8 @@ def _probe(catalog: dict, zones_rules: dict) -> list[str]:
                 except CatalogError as exc:
                     errors.append(f"{rule['id']}: {exc}")
 
-    def charged_by(url: str, bot: bool):
-        request = _request(url, bot)
+    def charged_by(url: str, bot: bool, method: str = "GET"):
+        request = dict(_request(url, bot), method=method)
         zone = _zone_of(request["host"], zones_rules)
         return [rule for z, rule, tree in enabled if z == zone and evaluate(tree, request)]
 
@@ -669,7 +682,11 @@ def _probe(catalog: dict, zones_rules: dict) -> list[str]:
             for prefix in entry["path_prefixes"]:
                 url = f"https://{host}{prefix}probe"
                 for bot in (True, False):
-                    hits = charged_by(url, bot)
+                    hits = charged_by(url, bot, entry["methods"][0])
+                    if entry["methods_basis"] == "explicit-post":
+                        for method in sorted(HTTP_METHODS - set(entry["methods"])):
+                            if any(h["id"] == entry["rule_id"] for h in charged_by(url, bot, method)):
+                                errors.append(f"{url}: unexpected charge on {method}")
                     should_pay = bot or entry["audience"] == "everyone"
                     if len(hits) > 1:
                         errors.append(f"{url} (bot={bot}): {len(hits)} enabled rules match; the price is ambiguous")
@@ -684,12 +701,12 @@ def _probe(catalog: dict, zones_rules: dict) -> list[str]:
                 if host != entry["host"]:
                     for prefix in entry["path_prefixes"]:
                         url = f"https://{host}{prefix}probe"
-                        if any(h["id"] == entry["rule_id"] for h in charged_by(url, True)):
+                        if any(h["id"] == entry["rule_id"] for h in charged_by(url, True, entry["methods"][0])):
                             errors.append(f"{url}: rule {entry['rule_id']} charges a host outside {entry['host']}")
     for group in catalog["free"]:
         for url in group["probes"]:
             for bot in (True, False):
-                hits = charged_by(url, bot)
+                hits = charged_by(url, bot) + charged_by(url, bot, "POST")
                 if hits:
                     errors.append(f"{url} (bot={bot}) must stay free ({group['surface']}), but "
                                   f"{[h['description'] for h in hits]} charge it")
@@ -724,7 +741,8 @@ def _host_label(entry: dict) -> str:
 
 
 def _who_pays(entry: dict) -> str:
-    return "everyone" if entry["audience"] == "everyone" else "Cloudflare-verified bots only"
+    audience = "everyone" if entry["audience"] == "everyone" else "Cloudflare-verified bots only"
+    return f"{audience} ({', '.join(entry['methods'])})"
 
 
 def build_manifest(c: dict, digest: str) -> dict:
