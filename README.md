@@ -49,10 +49,10 @@ Today these exit 0, 2, 0, 3, 6 and 0. Rebuilt ledgers are byte-identical to the 
 (`tests/test_ledgers_reproducible.py`).
 
 Per-call (x402) prices live in one place, [`pricing/catalog.yaml`](pricing/README.md). Use these offline
-checks to compare the catalog with its December 28 rules export and verify the generated files:
+checks to compare the catalog with the reconstructed December 28 provider state and verify the generated files:
 
 ```bash
-python3 tools/pricing_catalog.py check --rules pricing/snapshots/monetization-rules-2026-12-28.redacted.json
+python3 tools/pricing_catalog.py check --rules pricing/snapshots/monetization-rules-2026-12-28-chat.redacted.json
 python3 tools/pricing_catalog.py generate --check   # manifest, /pricing table, README snippets
 ```
 
@@ -60,8 +60,8 @@ python3 tools/pricing_catalog.py generate --check   # manifest, /pricing table, 
 and [unsigned POST method witness](docs/X402_POST_METHOD_WITNESS.md) separately
 check GET availability and POST payment requests. Both fail closed.
 The POST tool is opt-in (`--execute`) and issues only three deliberately invalid
-requests. A correct HTTP 402 is **not** an authorized payment, fulfillment,
-settlement or revenue. Neither witness uses a wallet or calls a facilitator.
+requests. Only exact chat should challenge. Two excluded paths must return 404
+without a challenge. A 402 proves neither delivery nor settlement. Neither witness uses a wallet or calls a facilitator.
 
 **Python package publication:** [PyPI trusted-publisher release admission](docs/PYPI_RELEASE_ADMISSION.md)
 provides an OIDC-only, pinned, tag-and-version-bound release gate for

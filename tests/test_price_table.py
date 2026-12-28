@@ -292,6 +292,9 @@ def test_gateway_rules_keep_the_floor_and_hold_upto(table, catalog):
     assert [rule["catalog_id"] for rule in rules["floor"]["rules"]] == ["chat", "inference-completions-responses"]
     for rule in rules["floor"]["rules"]:
         entry = next(item for item in catalog["charged"] if item["id"] == rule["catalog_id"])
+        assert rule["path_prefixes"] == entry["path_prefixes"]
+        assert "path_exact" not in rule and "query_empty" not in rule
+        assert "path_prefixes" in rules["source"]["fields_read_from_catalog"]
         assert rule["expression"] == entry["expression"]
         assert rule["rule_id"] == entry["rule_id"]
         assert rule["price"] == "20000"
@@ -442,6 +445,53 @@ def test_cli_reports_drift_and_unreadable_input(tmp_path, catalog):
     assert pt.main(["generate", "--check", "--out", str(out)]) == 1
     assert pt.main(["generate", "--out", str(out)]) == 0
     assert pt.main(["generate", "--check", "--out", str(out)]) == 0
+
+
+def test_chat_floor_matches_the_only_enabled_snapshot_rule():
+    table, catalog = pt.load_table(), pc.load_catalog()
+    assert table["as_of"] == catalog["as_of"] == "2026-12-28T02:53:15Z"
+    snapshot = "pricing/snapshots/monetization-rules-2026-12-28-chat.redacted.json"
+    assert catalog["sources"]["rules_export"] == snapshot
+    zones = pc.snapshot_rules(json.loads((ROOT / snapshot).read_text(encoding="utf-8")))
+    active, = [item for rules in zones.values() for item in rules if item["enabled"]]
+    rules = pt.build_gateway_rules(table, catalog, pt.table_digest(), pc.catalog_digest())
+    rule, = rules["floor"]["rules"]
+    assert not rules["other_exact_rules"]["rules"]
+    assert rule["catalog_id"] == "inference-completions-responses"
+    assert rule["rule_id"] == active["id"] == "6babfd10032746f7863cda066d95125d"
+    assert rule["host"] == "inference.a-11-oy.com"
+    assert rule["methods"] == ["POST"]
+    assert rule["path_exact"] == "/v1/chat/completions"
+    assert rule["query_empty"] is True
+    fields = rules["source"]["fields_read_from_catalog"]
+    assert {"path_exact", "query_empty"} <= set(fields)
+    assert "path_prefixes" not in rule and "path_prefixes" not in fields
+    assert rule["expression"] == active["expression"] == (
+        '(http.host eq "inference.a-11-oy.com" and http.request.method eq "POST" '
+        'and http.request.uri.path eq "/v1/chat/completions" and http.request.uri.query eq "")'
+    )
+    assert rule["price"] == active["price"] == "20000"
+    assert rule["scheme"] == active["scheme"] == "exact"
+    assert rule["address"] == active["address"] == PAY_TO
+    assert rule["write"] is rules["write_to_cloudflare"] is False
+
+
+@pytest.mark.parametrize("change", [
+    {"path_prefixes": ["/v1/chat/completions"]},
+    {"path_exact": ["/v1/chat/completions"]},
+    {"path_exact": "/v1/chat/completions?model=test"},
+    {"query_empty": False},
+    {"query_empty": 1},
+])
+def test_no_ambiguous_or_unconstrained_exact_route(change):
+    entry = {"path_exact": "/v1/chat/completions", "query_empty": True}
+    with pytest.raises(pt.PriceTableError):
+        pt._route_fields({**entry, **change})
+
+
+def test_exact_route_requires_explicit_empty_query():
+    with pytest.raises(pt.PriceTableError):
+        pt._route_fields({"path_exact": "/v1/chat/completions"})
 
 
 def test_active_floor_and_inactive_products():

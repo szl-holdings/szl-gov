@@ -7,9 +7,9 @@
   "read_first": "DRAFT. Do not PATCH Cloudflare. The floor block is today's exact per-call price and stays in force. The upto block is generated and not-yet-applied. Gateway support for scheme upto on this route is UNKNOWN.",
   "source": {
     "price_table": "pricing/price-table.yaml",
-    "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+    "price_table_sha256": "ce0e5f57f5994fd33d64dac6c93b3f4e754aa1321e67811fac03719c55a2f369",
     "catalog": "pricing/catalog.yaml",
-    "catalog_sha256": "b9c569b8f047444d14fa0143e6519a614337c6e4b70d9c9dce3a219848735bce",
+    "catalog_sha256": "3f9e99ff96f29a9fdb043e14ae1126f9b6124d49241bbd2adca159624ade4184",
     "generator": "szl-gov tools/price_table.py",
     "fields_from_price_table": [
       "price",
@@ -21,7 +21,8 @@
       "rule_description",
       "zone",
       "host",
-      "path_prefixes",
+      "path_exact",
+      "query_empty",
       "methods",
       "audience",
       "expression"
@@ -42,26 +43,23 @@
     "scheme": "exact",
     "price": "20000",
     "price_usd": "0.02",
-    "note": "Live exact per-call price. Keep it until a named approval switches the route. This generator does not write to Cloudflare.",
+    "note": "The live floor covers only POST /v1/chat/completions with an empty query on the inference host. This generator does not write to Cloudflare.",
     "rules": [
       {
         "catalog_id": "inference-completions-responses",
         "role": "floor",
-        "surface": "chat, completions and responses",
+        "surface": "chat completions",
         "rule_id": "6babfd10032746f7863cda066d95125d",
         "rule_description": "Completions/Responses - Nemotron Estate flagship (everyone, x402) [2026-11-06 leak fix]",
         "zone": "a-11-oy.com",
         "host": "inference.a-11-oy.com",
-        "path_prefixes": [
-          "/v1/completions",
-          "/v1/responses",
-          "/v1/chat/completions"
-        ],
+        "path_exact": "/v1/chat/completions",
+        "query_empty": true,
         "methods": [
           "POST"
         ],
         "audience": "everyone",
-        "expression": "(http.host eq \"inference.a-11-oy.com\" and (starts_with(http.request.uri.path, \"/v1/completions\") or starts_with(http.request.uri.path, \"/v1/responses\") or starts_with(http.request.uri.path, \"/v1/chat/completions\")) and http.request.method eq \"POST\")",
+        "expression": "(http.host eq \"inference.a-11-oy.com\" and http.request.method eq \"POST\" and http.request.uri.path eq \"/v1/chat/completions\" and http.request.uri.query eq \"\")",
         "scheme": "exact",
         "price": "20000",
         "price_usd": "0.02",

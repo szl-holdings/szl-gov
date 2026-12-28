@@ -232,3 +232,50 @@ def test_current_post_only_get_policy(status, header, passed):
     assert result["scope"] == "GET_ONLY_NO_POST_EVIDENCE"
     assert result["status"] == ("GET_POLICY_OBSERVED" if passed else "FAIL_CLOSED")
     assert result["revenue"] == "NO_CLAIM"
+
+
+def current_snapshot(*, exact, change=None, header=None):
+    active = json.loads((pricing.GENERATED / "x402-pricing.json").read_bytes())
+    rule, = active["paid_surfaces"]
+    for key in ("path_prefixes", "path_exact", "query_empty"):
+        rule.pop(key, None)
+    if exact:
+        rule.update(path_exact="/v1/chat/completions", query_empty=True)
+    else:
+        rule["path_prefixes"] = ["/v1/completions", "/v1/responses", "/v1/chat/completions"]
+    rule.update(change or {})
+    transport = OfflineTransport({
+        url: Response(url, 200) if scope == "free" else Response(url, 405, header if name == "responses" else {})
+        for name, url, scope in watch.TARGETS
+    })
+    return watch.snapshot(opener=transport, catalog_bytes=json.dumps(active).encode(),
+                          observed_at=active["as_of"], source_revision="a" * 40)
+
+
+def test_current_only_exact_chat_is_post_priced_while_all_gets_stay_unpaid():
+    report = current_snapshot(exact=True)
+    assert report["status"] == "GET_POLICY_OBSERVED"
+    assert [(row["surface"], row["expected"], row["http_status"]) for row in report["requests"][2:]] == [
+        ("inference", "excluded", 405), ("chat", "post_only", 405), ("responses", "excluded", 405),
+    ]
+    assert report["scope"] == "GET_ONLY_NO_POST_EVIDENCE"
+    previous = current_snapshot(exact=False)
+    assert previous["status"] == "GET_POLICY_OBSERVED"
+    assert all(row["expected"] == "post_only" for row in previous["requests"][2:])
+
+
+@pytest.mark.parametrize("change", [
+    {"query_empty": False}, {"id": "different"}, {"path_exact": "/v1/responses"},
+    {"path_prefixes": ["/v1/"]}, {"methods": ["POST", "GET"]},
+])
+def test_current_get_cannot_certify_a_malformed_chat_contract(change):
+    report = current_snapshot(exact=True, change=change)
+    assert report["status"] == "FAIL_CLOSED"
+    assert all(row["state"] == "BLOCKED" for row in report["requests"][2:])
+
+
+@pytest.mark.parametrize("value", ["", "PRIVATE_HEADER_CANARY"])
+def test_current_get_denial_rejects_any_challenge_on_excluded_route(value):
+    report = current_snapshot(exact=True, header={"PAYMENT-REQUIRED": value})
+    assert report["status"] == "FAIL_CLOSED"
+    assert "PRIVATE_HEADER_CANARY" not in json.dumps(report)

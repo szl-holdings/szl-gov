@@ -16,7 +16,7 @@ approval: not-approved
 published: false
 deployed: false
 values_approved: false
-as_of: "2026-11-19"
+as_of: "2026-12-28T02:53:15Z"
 card: qori_price_card_draft_2026-11-19
 plan: qori_billing_plan_2026-11-19
 currency: USD
@@ -39,7 +39,7 @@ floor:
   amount_atomic: 20000
   catalog_entry_ids:
     - inference-completions-responses
-  note: Live exact per-call price. Keep it until a named approval switches the route. This generator does not write to Cloudflare.
+  note: The live floor covers only POST /v1/chat/completions with an empty query on the inference host. This generator does not write to Cloudflare.
 minimum_per_call:
   applied: false
   amount_atomic: 2000

@@ -78,18 +78,11 @@ def observe(name, url, policy, *, opener, observed_at, catalog, catalog_sha):
         if policy == "post_only":
             # A GET cannot attest to a paid POST. Keep the GET-only workflow side-effect free.
             try:
-                rule = witness._match_catalog_rule(catalog, witness._request_target(url), "POST")
-                if rule["methods"] != ["POST"]:
-                    raise witness.InvalidEvidence("METHOD_DRIFT")
-                date = witness._timestamp(observed_at)
-                age = date - witness._timestamp(catalog["as_of"])
-                if not 0 <= age.total_seconds() <= 7 * 86400:
-                    row["reason"] = "CATALOG_STALE_OR_FUTURE"
-                    return row
-            except (KeyError, TypeError, ValueError, witness.InvalidEvidence):
-                row["reason"] = "CATALOG_ROUTE_MISMATCH"
+                row["expected"] = witness._inference_post_policy(catalog, witness._request_target(url), observed_at)
+            except witness.InvalidEvidence as exc:
+                row["reason"] = exc.code if exc.code == "CATALOG_STALE_OR_FUTURE" else "CATALOG_ROUTE_MISMATCH"
                 return row
-            if status == 405 and not encoded:
+            if status == 405 and not any(k.lower() == "payment-required" for k in headers):
                 row["state"], row["reason"] = "PASS", "GET_METHOD_NOT_ALLOWED"
             else:
                 row["reason"] = "UNEXPECTED_GET_RESPONSE"

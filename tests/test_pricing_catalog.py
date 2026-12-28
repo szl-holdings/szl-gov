@@ -443,16 +443,19 @@ def test_current_rule_contract():
     assert entry["rule_id"] == INFERENCE
     assert entry["host"] == "inference.a-11-oy.com"
     assert entry["methods"] == ["POST"]
-    assert entry["path_prefixes"] == ["/v1/completions", "/v1/responses", "/v1/chat/completions"]
+    assert entry["path_exact"] == "/v1/chat/completions"
+    assert entry["query_empty"] is True
+    assert "path_prefixes" not in entry
     assert entry["amount_atomic"] == 20000
     tree = pc.parse_expression(rule(snapshot, INFERENCE)["expression"])
     for host in ("inference.a-11-oy.com", "a-11-oy.com", "api.a-11-oy.com"):
         for method in pc.HTTP_METHODS:
-            for prefix in entry["path_prefixes"]:
-                for path in (prefix, prefix + "/stream", prefix[:-1]):
-                    expected = host == entry["host"] and method == "POST" and path.startswith(prefix)
-                    req = dict(pc._request("https://" + host + path, False), method=method)
-                    assert pc.evaluate(tree, req) == expected
+            chat = entry["path_exact"]
+            for target in (chat, chat + "/", chat + "/stream", chat + "?a=1",
+                           "/v1/completions", "/v1/responses", chat[:-1]):
+                expected = host == entry["host"] and method == "POST" and target == chat
+                req = dict(pc._request("https://" + host + target, False), method=method)
+                assert pc.evaluate(tree, req) == expected
 
 
 @pytest.mark.parametrize("change", ["method", "also_get", "host", "path", "price", "recipient", "reactivation"])
@@ -469,7 +472,7 @@ def test_current_catalog_rejects_drift(change):
     elif change == "host":
         entry["host"] = "*"
     elif change == "path":
-        entry["path_prefixes"].pop()
+        entry["path_exact"] = "/v1/responses"
     elif change == "price":
         active["price"] = "20001"
     elif change == "recipient":

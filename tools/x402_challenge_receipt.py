@@ -116,6 +116,24 @@ def _request_target(url: str):
     return value
 
 
+_CHAT_PATH = "/v1/chat/completions"
+_INFERENCE_HOST = "inference.a-11-oy.com"
+_INFERENCE_ID = "inference-completions-responses"
+_EXCLUDED_PATHS = ("/v1/completions", "/v1/responses")
+
+
+def _exact_chat(entry):
+    """The exact selector is indivisible. Never fall back to prefix matching."""
+    if "path_exact" not in entry and "query_empty" not in entry:
+        return False
+    if ("path_prefixes" in entry or entry.get("path_exact") != _CHAT_PATH
+            or entry.get("query_empty") is not True or entry.get("methods") != ["POST"]
+            or entry.get("host") != _INFERENCE_HOST or entry.get("zone") != "a-11-oy.com"
+            or entry.get("id") != _INFERENCE_ID):
+        raise InvalidEvidence("CATALOG_INVALID")
+    return True
+
+
 def _match_catalog_rule(catalog: dict, target, method: str):
     matches = []
     rules = catalog.get("paid_surfaces")
@@ -124,6 +142,7 @@ def _match_catalog_rule(catalog: dict, target, method: str):
     for entry in rules:
         if not isinstance(entry, dict):
             raise InvalidEvidence("CATALOG_INVALID")
+        exact = _exact_chat(entry)
         methods = entry.get("methods")
         if not isinstance(methods, list) or any(not isinstance(m, str) for m in methods):
             raise InvalidEvidence("CATALOG_INVALID")
@@ -137,6 +156,10 @@ def _match_catalog_rule(catalog: dict, target, method: str):
             continue
         if host != "*" and host != target.hostname:
             continue
+        if exact:
+            if target.path == entry["path_exact"] and target.query == "":
+                matches.append(entry)
+            continue
         prefixes = entry.get("path_prefixes")
         if not isinstance(prefixes, list):
             raise InvalidEvidence("CATALOG_INVALID")
@@ -146,6 +169,25 @@ def _match_catalog_rule(catalog: dict, target, method: str):
     if len(matches) != 1:
         raise InvalidEvidence("RULE_UNMATCHED" if not matches else "RULE_AMBIGUOUS")
     return matches[0]
+
+
+def _inference_post_policy(catalog, target, observed_at):
+    """Only an explicit single chat rule can exclude the two former POST paths."""
+    age = _timestamp(observed_at) - _timestamp(catalog.get("as_of"))
+    if not timedelta(0) <= age <= timedelta(days=7):
+        raise InvalidEvidence("CATALOG_STALE_OR_FUTURE")
+    rules = catalog.get("paid_surfaces")
+    if not isinstance(rules, list) or len(rules) != 1 or not isinstance(rules[0], dict):
+        raise InvalidEvidence("CATALOG_INVALID")
+    rule = rules[0]
+    if (rule.get("id") != _INFERENCE_ID or rule.get("methods") != ["POST"]
+            or rule.get("host") != _INFERENCE_HOST or rule.get("zone") != "a-11-oy.com"
+            or rule.get("audience") != "everyone" or target.hostname != _INFERENCE_HOST):
+        raise InvalidEvidence("CATALOG_INVALID")
+    if _exact_chat(rule) and target.path in _EXCLUDED_PATHS and not target.query:
+        return "excluded"
+    _match_catalog_rule(catalog, target, "POST")
+    return "post_only"
 
 
 def inspect(capture: dict, catalog: dict):

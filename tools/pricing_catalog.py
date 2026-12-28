@@ -215,7 +215,8 @@ def format_catalog(text: str) -> str:
 # ---------------------------------------------------------------------------
 _TOKEN = re.compile(r'\s*(?:(?P<lp>\()|(?P<rp>\))|(?P<comma>,)|r"(?P<raw>[^"]*)"'
                     r'|"(?P<str>(?:[^"\\]|\\.)*)"|(?P<word>[A-Za-z_][A-Za-z0-9_.]*))')
-FIELDS = {"http.request.uri.path": "path", "http.host": "host", "http.user_agent": "user_agent",
+FIELDS = {"http.request.uri.path": "path", "http.request.uri.query": "query",
+          "http.host": "host", "http.user_agent": "user_agent",
           "http.request.method": "method", "cf.client.bot": "bot"}
 STRING_FIELDS = frozenset({"http.request.uri.path", "http.host", "http.user_agent", "http.request.method"})
 COMPARISONS = frozenset({"eq", "ne", "contains", "wildcard"})
@@ -399,6 +400,11 @@ def describe(expression: str) -> dict:
             out["audience"] = "verified_bots"
         elif part.kind == "cmp" and part.op == "eq" and part.field == "http.host" and out["host"] is None:
             out["host"] = part.literal
+        elif part.kind == "cmp" and part.op == "eq" and part.field == path and "path_exact" not in out:
+            out["path_exact"] = part.literal
+        elif (part == Node("cmp", field="http.request.uri.query", op="eq", literal="")
+              and "query_empty" not in out):
+            out["query_empty"] = True
         elif part.kind == "cmp" and part.op == "wildcard" and part.field == path and out["path_wildcard"] is None:
             out["path_wildcard"] = part.literal
         elif all(d.kind == "starts_with" and d.field == path for d in disjuncts):
@@ -414,6 +420,11 @@ def describe(expression: str) -> dict:
             out["exemption"] = exemption_fingerprint(d.literal for d in _disjuncts(part.parts[0]))
         else:
             raise CatalogError(f"unsupported rule condition shape: {part!r}"[:200])
+    if "path_exact" in out or "query_empty" in out:
+        if (not out.get("path_exact") or not out.get("query_empty") or out["path_prefixes"]
+                or out["path_wildcard"] is not None or out["path_excludes"]):
+            raise CatalogError("exact paths require an empty query and no other path conditions")
+        del out["path_prefixes"]
     return out
 
 
@@ -514,6 +525,21 @@ def load_catalog(path: Path = CATALOG) -> dict:
     return catalog
 
 
+def _charged_route(entry: dict) -> dict:
+    """Keep the historical prefix form separate from exact chat admission."""
+    if "path_exact" in entry or "query_empty" in entry:
+        if ("path_prefixes" in entry or entry.get("path_exact") != "/v1/chat/completions"
+                or entry.get("query_empty") is not True or entry["host"] != "inference.a-11-oy.com"
+                or entry["methods"] != ["POST"] or entry.get("methods_basis") != "explicit-post"):
+            raise CatalogError(f"{entry['id']}: expected exact POST chat with an empty query")
+        return {"path_exact": entry["path_exact"], "query_empty": True}
+    prefixes = entry.get("path_prefixes")
+    if (not isinstance(prefixes, list) or not prefixes
+            or not all(isinstance(p, str) and p.startswith("/") for p in prefixes)):
+        raise CatalogError(f"{entry['id']}: path prefixes must be absolute")
+    return {"path_prefixes": prefixes}
+
+
 def validate_catalog(c: dict) -> None:
     def need(condition, message):
         if not condition:
@@ -547,8 +573,14 @@ def validate_catalog(c: dict) -> None:
         need(entry["zone"] in zones, f"{entry['id']}: unknown zone")
         need(entry["host"] == "*" or entry["host"] == entry["zone"] or entry["host"].endswith("." + entry["zone"]),
              f"{entry['id']}: host outside its zone")
-        need(entry["path_prefixes"] and all(p.startswith("/") for p in entry["path_prefixes"]),
-             f"{entry['id']}: path prefixes must be absolute")
+        route = _charged_route(entry)
+        shape = describe(entry["expression"])
+        if "path_exact" in route or "path_exact" in shape:
+            need(shape.get("path_exact") == route.get("path_exact") and shape.get("query_empty") is True
+                 and shape["host"] == entry["host"] and shape.get("method") == "POST"
+                 and not shape["method_excludes"] and shape["audience"] == entry["audience"] == "everyone"
+                 and shape["exemption"] is None and entry["exemption"] == "none",
+                 f"{entry['id']}: expression disagrees with exact POST chat admission")
         need(set(entry["methods"]) <= HTTP_METHODS and entry["methods"], f"{entry['id']}: bad methods")
         need(entry["audience"] in AUDIENCES, f"{entry['id']}: bad audience")
         need(entry["scheme"] in SCHEMES, f"{entry['id']}: bad scheme")
@@ -569,10 +601,10 @@ def validate_catalog(c: dict) -> None:
 
 
 def _request(url: str, bot: bool) -> dict:
-    match = re.fullmatch(r"https://([^/]+)(/.*)", url)
+    match = re.fullmatch(r"https://([^/?#]+)(/[^?#]*)(?:\?([^#]*))?", url)
     if not match:
         raise CatalogError(f"probe URL must be https://host/path: {url}")
-    return {"host": match.group(1), "path": match.group(2), "method": "GET",
+    return {"host": match.group(1), "path": match.group(2), "query": match.group(3) or "", "method": "GET",
             "user_agent": PROBE_USER_AGENT, "bot": bot}
 
 
@@ -624,6 +656,7 @@ def compare(catalog: dict, zones_rules: dict) -> list[str]:
         if rule["address"] != pay_to:
             errors.append(f"{key[1]}: pays {rule['address']} != catalog pay_to {pay_to}")
         try:
+            route = _charged_route(entry)
             redacted = redact_expression(rule["expression"])
             shape = describe(redacted)
         except CatalogError as exc:
@@ -634,11 +667,15 @@ def compare(catalog: dict, zones_rules: dict) -> list[str]:
         expected_host = None if entry["host"] == "*" else entry["host"]
         if shape["host"] != expected_host:
             errors.append(f"{key[1]}: host condition {shape['host']!r} != catalog {entry['host']!r}")
-        if shape["path_prefixes"] != entry["path_prefixes"]:
-            errors.append(f"{key[1]}: path prefixes {shape['path_prefixes']} != catalog {entry['path_prefixes']}")
-        if shape["path_wildcard"] or shape["path_excludes"]:
-            errors.append(f"{key[1]}: enabled rule matches a path wildcard/exclusion; the catalog only "
-                          "charges enumerated path prefixes")
+        if "path_exact" in route or "path_exact" in shape:
+            if shape.get("path_exact") != route.get("path_exact") or shape.get("query_empty") is not True:
+                errors.append(f"{key[1]}: exact path or empty query condition differs from catalog")
+        else:
+            if shape["path_prefixes"] != route["path_prefixes"]:
+                errors.append(f"{key[1]}: path prefixes {shape['path_prefixes']} != catalog {route['path_prefixes']}")
+            if shape["path_wildcard"] or shape["path_excludes"]:
+                errors.append(f"{key[1]}: enabled rule matches a path wildcard/exclusion; the catalog only "
+                              "charges enumerated path prefixes")
         if shape["audience"] != entry["audience"]:
             errors.append(f"{key[1]}: audience {shape['audience']} != catalog {entry['audience']}")
         if shape.get("method"):
@@ -677,11 +714,23 @@ def _probe(catalog: dict, zones_rules: dict) -> list[str]:
 
     probe_hosts = {z["zone"]: z["probe_hosts"] for z in catalog["zones"]}
     for entry in catalog["charged"]:
+        try:
+            route = _charged_route(entry)
+        except CatalogError:
+            continue  # compare already reports invalid catalog entries
+        exact = route.get("path_exact")
+        paths = [exact] if exact else [p + "probe" for p in route["path_prefixes"]]
         hosts = probe_hosts[entry["zone"]] if entry["host"] == "*" else [entry["host"]]
         for host in hosts:
-            for prefix in entry["path_prefixes"]:
-                url = f"https://{host}{prefix}probe"
+            for path in paths:
+                url = f"https://{host}{path}"
                 for bot in (True, False):
+                    if exact:
+                        for other in (path + "/", path + "suffix", path + "?probe=1",
+                                      "/v1/completions", "/v1/responses"):
+                            target = f"https://{host}{other}"
+                            if charged_by(target, bot, "POST"):
+                                errors.append(f"{target}: unexpected charge outside exact chat")
                     hits = charged_by(url, bot, entry["methods"][0])
                     if entry["methods_basis"] == "explicit-post":
                         for method in sorted(HTTP_METHODS - set(entry["methods"])):
@@ -699,8 +748,8 @@ def _probe(catalog: dict, zones_rules: dict) -> list[str]:
         if entry["host"] != "*":
             for host in probe_hosts[entry["zone"]]:
                 if host != entry["host"]:
-                    for prefix in entry["path_prefixes"]:
-                        url = f"https://{host}{prefix}probe"
+                    for path in paths:
+                        url = f"https://{host}{path}"
                         if any(h["id"] == entry["rule_id"] for h in charged_by(url, True, entry["methods"][0])):
                             errors.append(f"{url}: rule {entry['rule_id']} charges a host outside {entry['host']}")
     for group in catalog["free"]:
@@ -771,7 +820,7 @@ def build_manifest(c: dict, digest: str) -> dict:
             "host": e["host"],
             "host_note": ("the rule has no host condition: every proxied hostname in the zone"
                           if e["host"] == "*" else "the rule matches this hostname only"),
-            "path_prefixes": e["path_prefixes"],
+            **_charged_route(e),
             "methods": e["methods"],
             "methods_basis": c["sources"]["methods_basis"][e["methods_basis"]],
             "audience": e["audience"],
@@ -816,6 +865,10 @@ def _stamp(digest: str) -> str:
             f"sha256={digest}; do not edit by hand")
 
 
+def _path_heading(c: dict) -> str:
+    return "Path" if any("path_exact" in e for e in c["charged"]) else "Path prefix"
+
+
 def render_html(c: dict, digest: str) -> str:
     def e(text: str) -> str:  # text node: quotes need no escaping
         return html.escape(text, quote=False)
@@ -824,11 +877,14 @@ def render_html(c: dict, digest: str) -> str:
     per_usd = c["payment"]["atomic_per_usd"]
     rows = []
     for entry in c["charged"]:
-        prefixes = "<br>".join(f"<code>{e(p)}</code>" for p in entry["path_prefixes"])
+        if "path_exact" in entry:
+            paths = f'<code>{e(entry["path_exact"])}</code> (exact path, empty query)'
+        else:
+            paths = "<br>".join(f"<code>{e(p)}</code>" for p in entry["path_prefixes"])
         rows.append(
             f'        <tr data-entry-id="{a(entry["id"])}" data-rule-id="{a(entry["rule_id"])}" '
             f'data-amount-atomic="{entry["amount_atomic"]}">\n'
-            f'          <th scope="row">{prefixes} <span class="no">({e(entry["surface"])})</span></th>\n'
+            f'          <th scope="row">{paths} <span class="no">({e(entry["surface"])})</span></th>\n'
             f'          <td data-label="Host">{e(_host_label(entry))}</td>\n'
             f'          <td data-label="Who pays">{e(_who_pays(entry))}</td>\n'
             f'          <td data-label="Price per request">${usd(entry["amount_atomic"], per_usd)} USDC'
@@ -857,7 +913,7 @@ def render_html(c: dict, digest: str) -> str:
         '      <div class="tablewrap">\n'
         "      <table>\n"
         "        <thead>\n"
-        '          <tr><th scope="col">Path prefix</th><th scope="col">Host</th><th scope="col">Who pays</th>'
+        f'          <tr><th scope="col">{_path_heading(c)}</th><th scope="col">Host</th><th scope="col">Who pays</th>'
         '<th scope="col">Price per request</th><th scope="col">Status</th></tr>\n'
         "        </thead>\n"
         "        <tbody>\n" + "\n".join(rows) + "\n"
@@ -884,12 +940,15 @@ def render_markdown(c: dict, digest: str) -> str:
          f"([szl-gov `pricing/catalog.yaml`]({c['sources']['catalog_url']})), checked against "
          f"{c['sources']['rules_checked_against']}."),
         "",
-        "| Path prefix | Host | Who pays | Price per request | Gateway rule |",
+        f"| {_path_heading(c)} | Host | Who pays | Price per request | Gateway rule |",
         "|---|---|---|---|---|",
     ]
     for entry in c["charged"]:
-        prefixes = ", ".join(f"`{p}`" for p in entry["path_prefixes"])
-        lines.append(f"| {prefixes} ({_md_cell(entry['surface'])}) | {_md_cell(_host_label(entry))} | {_who_pays(entry)} | "
+        if "path_exact" in entry:
+            paths = f"`{entry['path_exact']}` (exact path, empty query)"
+        else:
+            paths = ", ".join(f"`{p}`" for p in entry["path_prefixes"])
+        lines.append(f"| {paths} ({_md_cell(entry['surface'])}) | {_md_cell(_host_label(entry))} | {_who_pays(entry)} | "
                      f"${usd(entry['amount_atomic'], per_usd)} USDC ({entry['amount_atomic']} atomic, "
                      f"{entry['scheme']}) | {_md_cell(entry['rule_description'])} |")
     lines += ["", "Not offered yet (no enabled gateway rule, no price): " + "; ".join(
