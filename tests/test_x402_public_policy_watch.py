@@ -6,6 +6,7 @@ import pytest
 import json
 import sys
 from datetime import timedelta
+from email.message import Message
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -279,3 +280,21 @@ def test_current_get_denial_rejects_any_challenge_on_excluded_route(value):
     report = current_snapshot(exact=True, header={"PAYMENT-REQUIRED": value})
     assert report["status"] == "FAIL_CLOSED"
     assert "PRIVATE_HEADER_CANARY" not in json.dumps(report)
+
+
+def test_free_page_with_empty_payment_field_is_not_verified():
+    url = watch.TARGETS[0][1]
+    result, _ = run({url: Response(url, 200, {"payment-required": ""})})
+    assert result["status"] == "FAIL_CLOSED"
+    assert result["requests"][0]["reason"] == "CHALLENGE_HEADER_INVALID"
+
+
+def test_get_duplicate_payment_header_cannot_match():
+    url = watch.TARGETS[2][1]
+    headers = Message()
+    headers["Payment-Required"] = challenge(url)
+    headers["payment-required"] = "PRIVATE_HEADER_CANARY"
+    result, _ = run({url: Response(url, 402, headers)})
+    assert result["status"] == "FAIL_CLOSED"
+    assert result["requests"][2]["reason"] == "CHALLENGE_HEADER_INVALID"
+    assert "PRIVATE_HEADER_CANARY" not in json.dumps(result)

@@ -21,7 +21,7 @@ ASSET = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 
 def catalog():
     return {"schema": "szl.x402-pricing/v2", "as_of": "2026-11-13T22:49:00Z",
-            "payment": {"network": "eip155:8453", "asset": ASSET, "pay_to": PAY_TO},
+            "payment": {"network": "eip155:8453", "asset": ASSET, "pay_to": PAY_TO, "max_timeout_seconds": 3600},
             "paid_surfaces": [{"id": "completions", "host": "inference.a-11-oy.com",
                                "zone": "a-11-oy.com", "path_prefixes": ["/v1/completions"],
                                "methods": ["GET"], "scheme": "exact", "audience": "everyone",
@@ -251,3 +251,14 @@ def test_exact_chat_requires_both_selectors_and_refuses_overlapping_rules():
     rules["paid_surfaces"].append(copy.deepcopy(rules["paid_surfaces"][0]))
     with pytest.raises(mod.InvalidEvidence, match="^RULE_AMBIGUOUS$"):
         mod._match_catalog_rule(rules, target, "POST")
+
+
+@pytest.mark.parametrize("ceiling", [None, 3599, True, "3600", 86401])
+def test_capture_requires_a_valid_catalog_ceiling(ceiling):
+    cat = catalog()
+    if ceiling is None:
+        del cat["payment"]["max_timeout_seconds"]
+    else:
+        cat["payment"]["max_timeout_seconds"] = ceiling
+    row = check(capture(), cat)["records"][0]
+    assert row["reason"] == "TIMEOUT_INVALID"

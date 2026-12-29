@@ -76,7 +76,7 @@ def _verify_402(header: str, url: str, catalog: dict, observed_at: str) -> str:
         if witness._atomic(offer.get("amount")) != witness._atomic(rule["amount_atomic"]):
             return "PRICE_DRIFT"
         timeout = offer.get("maxTimeoutSeconds")
-        if type(timeout) is not int or not 1 <= timeout <= 86400:
+        if not witness._valid_timeout(timeout, payment):
             return "TIMEOUT_INVALID"
         if not isinstance(offer.get("extra"), dict):
             return "EXTRA_INVALID"
@@ -137,9 +137,12 @@ def observe(name, url, *, opener, catalog, observed_at):
         elif status != 402:
             row["reason"] = "POST_PAYMENT_CHALLENGE_UNAVAILABLE"
         else:
-            row["reason"] = _verify_402(
-                response.headers.get("PAYMENT-REQUIRED", ""),
-                url, catalog, observed_at)
+            try:
+                encoded = witness._payment_header(response.headers, MAX_HEADER)
+            except witness.InvalidEvidence as exc:
+                row["reason"] = exc.code
+                return row
+            row["reason"] = _verify_402(encoded or "", url, catalog, observed_at)
             if row["reason"] == "CHALLENGE_CATALOG_MATCH":
                 row["state"] = "PASS"
         return row

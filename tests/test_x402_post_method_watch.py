@@ -6,6 +6,7 @@ import copy
 import json
 import sys
 from datetime import timedelta
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -227,3 +228,98 @@ def test_exact_fixed_urls_and_no_generic_or_wallet_routes():
         ("inference", "https://inference.a-11-oy.com/v1/completions"),
         ("responses", "https://inference.a-11-oy.com/v1/responses"),
     )
+
+
+def test_payment_header_absent():
+    assert watch.witness._payment_header({}, 100) is None
+    assert watch.witness._payment_header(Message(), 100) is None
+
+
+def test_payment_header_single_valid():
+    headers = {"PAYMENT-REQUIRED": "abc"}
+    assert watch.witness._payment_header(headers, 100) == "abc"
+    msg = Message()
+    msg["PAYMENT-REQUIRED"] = "abc"
+    assert watch.witness._payment_header(msg, 100) == "abc"
+
+
+def test_payment_header_duplicate_mixed_case():
+    headers = {"PAYMENT-REQUIRED": "abc", "payment-required": "abc"}
+    with pytest.raises(watch.witness.InvalidEvidence) as exc:
+        watch.witness._payment_header(headers, 100)
+    assert exc.value.code == "CHALLENGE_HEADER_INVALID"
+
+
+def test_payment_header_comma_joined():
+    headers = {"PAYMENT-REQUIRED": "a,b"}
+    with pytest.raises(watch.witness.InvalidEvidence) as exc:
+        watch.witness._payment_header(headers, 100)
+    assert exc.value.code == "CHALLENGE_HEADER_INVALID"
+
+
+def test_payment_header_whitespace_only():
+    headers = {"PAYMENT-REQUIRED": "   "}
+    with pytest.raises(watch.witness.InvalidEvidence) as exc:
+        watch.witness._payment_header(headers, 100)
+    assert exc.value.code == "CHALLENGE_HEADER_INVALID"
+
+
+def test_payment_header_line_break():
+    msg = Message()
+    msg["PAYMENT-REQUIRED"] = "a\nb"
+    with pytest.raises(watch.witness.InvalidEvidence) as exc:
+        watch.witness._payment_header(msg, 100)
+    assert exc.value.code == "CHALLENGE_HEADER_INVALID"
+
+
+def test_payment_header_exceeds_limit():
+    headers = {"PAYMENT-REQUIRED": "a" * 101}
+    with pytest.raises(watch.witness.InvalidEvidence) as exc:
+        watch.witness._payment_header(headers, 100)
+    assert exc.value.code == "CHALLENGE_HEADER_INVALID"
+
+
+def test_valid_timeout_bad_input():
+    assert watch.witness._valid_timeout("1", {"max_timeout_seconds": 100}) is False
+    assert watch.witness._valid_timeout(True, {"max_timeout_seconds": 100}) is False
+    assert watch.witness._valid_timeout(0, {"max_timeout_seconds": 100}) is False
+    assert watch.witness._valid_timeout(101, {"max_timeout_seconds": 100}) is False
+    assert watch.witness._valid_timeout(1, {}) is False
+    assert watch.witness._valid_timeout(1, {"max_timeout_seconds": True}) is False
+    assert watch.witness._valid_timeout(1, {"max_timeout_seconds": 0}) is False
+    assert watch.witness._valid_timeout(1, {"max_timeout_seconds": 86401}) is False
+
+
+def test_valid_timeout_boundary():
+    assert watch.witness._valid_timeout(1, {"max_timeout_seconds": 1}) is True
+    assert watch.witness._valid_timeout(86400, {"max_timeout_seconds": 86400}) is True
+    assert watch.witness._valid_timeout(50, {"max_timeout_seconds": 100}) is True
+
+
+@pytest.mark.parametrize("other", [None, "PRIVATE_HEADER_CANARY"])
+def test_duplicate_post_challenge_never_passes_or_echoes(other):
+    url = watch.TARGETS[0][1]
+    headers = Message()
+    headers["Payment-Required"] = encoded_challenge(url)
+    headers["PAYMENT-REQUIRED"] = other or headers["Payment-Required"]
+    response = Response(url, 402, headers)
+    report, _ = snapshot({url: response})
+    assert response.closed and report["status"] == "FAIL_CLOSED"
+    assert report["requests"][0]["reason"] == "CHALLENGE_HEADER_INVALID"
+    assert "PRIVATE_HEADER_CANARY" not in json.dumps(report)
+
+
+@pytest.mark.parametrize("timeout", [3601, True, "3600", 86400])
+def test_chat_rejects_offers_outside_catalog_timeout(timeout):
+    url = watch.TARGETS[0][1]
+    data = json.loads(base64.b64decode(encoded_challenge(url)))
+    data["accepts"][0]["maxTimeoutSeconds"] = timeout
+    header = base64.b64encode(json.dumps(data).encode()).decode()
+    report, _ = snapshot({url: Response(url, 402, {"Payment-Required": header})})
+    assert report["status"] == "FAIL_CLOSED"
+    assert report["requests"][0]["reason"] == "TIMEOUT_INVALID"
+
+
+def test_null_value_does_not_mean_no_field():
+    with pytest.raises(watch.witness.InvalidEvidence):
+        watch.witness._payment_header({"Payment-Required": None, "PAYMENT-REQUIRED": "x"}, 100)

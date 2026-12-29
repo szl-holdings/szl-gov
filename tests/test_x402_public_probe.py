@@ -28,7 +28,7 @@ def catalog():
         "schema": "szl.x402-pricing/v2",
         "x402_version": 2,
         "as_of": "2026-11-13T22:49:00Z",
-        "payment": {"network": "eip155:8453", "asset": ASSET, "pay_to": PAYOUT},
+        "payment": {"network": "eip155:8453", "asset": ASSET, "pay_to": PAYOUT, "max_timeout_seconds": 3600},
         "paid_surfaces": [
             {
                 "id": "chat",
@@ -104,6 +104,19 @@ class FakeOpener:
 
 
 class ProbeTests(unittest.TestCase):
+    def test_ambiguous_payment_fields_are_rejected_and_closed(self):
+        from email.message import Message
+
+        headers = Message()
+        headers["PAYMENT-REQUIRED"] = encoded_header(URL)
+        headers["Payment-Required"] = "PRIVATE_HEADER_CANARY"
+        error = urllib.error.HTTPError(URL, 402, "pay", headers, io.BytesIO())
+        result = probe.observe(catalog(), [URL], opener=FakeOpener([error]), now=NOW)
+        self.assertTrue(error.closed)
+        self.assertEqual(result["matched_count"], 0)
+        self.assertEqual(result["rows"][0]["reason"], "CHALLENGE_HEADER_INVALID")
+        self.assertNotIn("PRIVATE_HEADER_CANARY", json.dumps(result))
+
     def test_two_realistic_matching_402_are_not_revenue(self):
         opener = FakeOpener(
             [

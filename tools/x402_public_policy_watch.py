@@ -71,9 +71,10 @@ def observe(name, url, policy, *, opener, observed_at, catalog, catalog_sha):
         if headers.get("cf-mitigated"):
             row["reason"] = "EDGE_CHALLENGE_UNAVAILABLE"
             return row
-        encoded = headers.get("PAYMENT-REQUIRED", "")
-        if encoded and (not isinstance(encoded, str) or len(encoded) > MAX_CHALLENGE_HEADER):
-            row["reason"] = "CHALLENGE_HEADER_INVALID"
+        try:
+            encoded = witness._payment_header(headers, MAX_CHALLENGE_HEADER)
+        except witness.InvalidEvidence as exc:
+            row["reason"] = exc.code
             return row
         if policy == "post_only":
             # A GET cannot attest to a paid POST. Keep the GET-only workflow side-effect free.
@@ -82,13 +83,13 @@ def observe(name, url, policy, *, opener, observed_at, catalog, catalog_sha):
             except witness.InvalidEvidence as exc:
                 row["reason"] = exc.code if exc.code == "CATALOG_STALE_OR_FUTURE" else "CATALOG_ROUTE_MISMATCH"
                 return row
-            if status == 405 and not any(k.lower() == "payment-required" for k in headers):
+            if status == 405 and encoded is None:
                 row["state"], row["reason"] = "PASS", "GET_METHOD_NOT_ALLOWED"
             else:
                 row["reason"] = "UNEXPECTED_GET_RESPONSE"
             return row
         if policy == "free":
-            if status == 200 and not encoded:
+            if status == 200 and encoded is None:
                 row["state"], row["reason"] = "PASS", "FREE_HTTP_200"
             else:
                 row["reason"] = "FREE_ROUTE_UNAVAILABLE_OR_PAYWALLED"

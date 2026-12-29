@@ -89,6 +89,37 @@ def _address(value):
     return value.lower()
 
 
+def _payment_header(headers, limit):
+    """Accept one unambiguous value across all case variants, or no field at all."""
+    missing = object()
+    found = missing
+    for name, value in headers.items():
+        if name.lower() != "payment-required":
+            continue
+        if found is not missing:
+            raise InvalidEvidence("CHALLENGE_HEADER_INVALID")
+        found = value
+    if found is missing:
+        return None
+    if (
+        not isinstance(found, str)
+        or not found.strip()
+        or len(found) > limit
+        or "," in found
+        or "\n" in found
+        or "\r" in found
+    ):
+        raise InvalidEvidence("CHALLENGE_HEADER_INVALID")
+    return found
+
+
+def _valid_timeout(timeout, payment):
+    if not isinstance(payment, dict):
+        return False
+    maximum = payment.get("max_timeout_seconds")
+    return type(timeout) is int and type(maximum) is int and 1 <= timeout <= maximum <= 86400
+
+
 def _decode_header(encoded: str):
     if not isinstance(encoded, str) or not encoded or len(encoded) > MAX_BYTES * 2:
         raise InvalidEvidence("HEADER_INVALID")
@@ -224,7 +255,7 @@ def inspect(capture: dict, catalog: dict):
     if not isinstance(payment, dict):
         raise InvalidEvidence("CATALOG_INVALID")
     timeout = offer.get("maxTimeoutSeconds")
-    if type(timeout) is not int or not 1 <= timeout <= 86400:
+    if not _valid_timeout(timeout, payment):
         raise InvalidEvidence("TIMEOUT_INVALID")
     if not isinstance(offer.get("extra"), dict):
         raise InvalidEvidence("EXTRA_INVALID")
