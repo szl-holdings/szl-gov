@@ -1,6 +1,6 @@
 # x402 v2 unsigned POST method witness
 
-## Current contract as of 28 December 2026
+## Current contract as of 30 December 2026
 
 The GET-only workflow expects 200 without a payment challenge on the product
 and proof homepages. For each route below, it expects 405 without a payment
@@ -9,8 +9,8 @@ challenge. Only the separate POST tool tests a payment request.
 | Host | POST path | Unpaid response |
 | --- | --- | --- |
 | inference.a-11-oy.com | /v1/chat/completions | 402 |
-| inference.a-11-oy.com | /v1/completions | 402 |
-| inference.a-11-oy.com | /v1/responses | 402 |
+| inference.a-11-oy.com | /v1/completions | 404 without a challenge |
+| inference.a-11-oy.com | /v1/responses | 404 without a challenge |
 
 Run the following from the repository root. The second command explicitly
 opts into three unsigned requests with intentionally invalid bodies.
@@ -20,7 +20,12 @@ python3 -I -B tools/x402_public_policy_watch.py --output get-result.json
 python3 -I -B tools/x402_post_method_watch.py --execute --output post-result.json
 ~~~
 
-The current POST tool compares the live offer to the POST rule, including its
+The current POST tool rejects Worker payment challenges, even when the amount matches.
+The 30 December 2026 02:40 UTC unsigned check matched the exact chat offer.
+Both excluded routes returned HTTP 404 without a payment challenge. This
+replaces the 28 December observation of Worker prompts on those routes.
+The unsigned check does not establish payment, fulfillment or settlement.
+The chat check compares the live offer to the exact query-free POST rule, including its
 recipient, amount, asset, network and resource. Neither check authorizes a
 payment or verifies fulfillment. A catalog older than seven days needs a fresh
 provider comparison before the checks can pass again.

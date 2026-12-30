@@ -8,6 +8,8 @@ import json
 import pathlib
 import sys
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import x402_challenge_receipt as mod
@@ -19,7 +21,7 @@ ASSET = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 
 def catalog():
     return {"schema": "szl.x402-pricing/v2", "as_of": "2026-11-13T22:49:00Z",
-            "payment": {"network": "eip155:8453", "asset": ASSET, "pay_to": PAY_TO},
+            "payment": {"network": "eip155:8453", "asset": ASSET, "pay_to": PAY_TO, "max_timeout_seconds": 3600},
             "paid_surfaces": [{"id": "completions", "host": "inference.a-11-oy.com",
                                "zone": "a-11-oy.com", "path_prefixes": ["/v1/completions"],
                                "methods": ["GET"], "scheme": "exact", "audience": "everyone",
@@ -149,7 +151,6 @@ def test_sensitive_query_is_not_reflected_in_report():
 
 
 def test_input_byte_bound():
-    import pytest
     with pytest.raises(mod.InvalidEvidence):
         mod._json_bytes(b"x" * (mod.MAX_BYTES + 1))
 
@@ -197,3 +198,67 @@ def test_malformed_catalog_entries_are_fixed_code_refusals():
     rules = catalog()
     rules["paid_surfaces"][0]["host"] = None
     assert check(capture(), rules)["records"][0]["reason"] == "CATALOG_INVALID"
+
+
+def chat_catalog():
+    rules = catalog()
+    entry = rules["paid_surfaces"][0]
+    entry.pop("path_prefixes")
+    entry.update(id="inference-completions-responses", methods=["POST"],
+                 path_exact="/v1/chat/completions", query_empty=True)
+    return rules
+
+
+def test_exact_chat_rule_only_matches_post_with_an_empty_query():
+    rules = chat_catalog()
+    chat = "https://inference.a-11-oy.com/v1/chat/completions"
+    rule = mod._match_catalog_rule(rules, mod._request_target(chat), "POST")
+    assert rule["id"] == "inference-completions-responses"
+    for url, method in [
+        (chat, "GET"), (chat, "OPTIONS"), (chat + "/", "POST"), (chat + "/child", "POST"),
+        (chat + "-more", "POST"), (chat + "?stream=false", "POST"), (chat + "?x=", "POST"),
+        (chat.replace("inference.", "other."), "POST"), (URL, "POST"),
+        ("https://inference.a-11-oy.com/v1/responses", "POST"),
+    ]:
+        with pytest.raises(mod.InvalidEvidence, match="^RULE_UNMATCHED$"):
+            mod._match_catalog_rule(rules, mod._request_target(url), method)
+    # A captured POST still cannot become a GET receipt.
+    row = {**capture(), "method": "POST", "url": chat}
+    assert check(row, rules)["records"][0]["reason"] == "METHOD_UNVERIFIED"
+
+
+@pytest.mark.parametrize("changes", [
+    {"query_empty": False}, {"query_empty": 1}, {"query_empty": "true"},
+    {"path_prefixes": []}, {"path_prefixes": ["/v1/"]}, {"path_exact": ["/v1/chat/completions"]},
+    {"path_exact": "/v1/chat/"}, {"host": "*"}, {"methods": ["POST", "GET"]},
+])
+def test_exact_chat_rejects_malformed_or_wider_selectors(changes):
+    rules = chat_catalog()
+    rules["paid_surfaces"][0].update(changes)
+    target = mod._request_target("https://inference.a-11-oy.com/v1/chat/completions")
+    with pytest.raises(mod.InvalidEvidence, match="^CATALOG_INVALID$"):
+        mod._match_catalog_rule(rules, target, "POST")
+
+
+def test_exact_chat_requires_both_selectors_and_refuses_overlapping_rules():
+    target = mod._request_target("https://inference.a-11-oy.com/v1/chat/completions")
+    for field in ("path_exact", "query_empty"):
+        rules = chat_catalog()
+        rules["paid_surfaces"][0].pop(field)
+        with pytest.raises(mod.InvalidEvidence, match="^CATALOG_INVALID$"):
+            mod._match_catalog_rule(rules, target, "POST")
+    rules = chat_catalog()
+    rules["paid_surfaces"].append(copy.deepcopy(rules["paid_surfaces"][0]))
+    with pytest.raises(mod.InvalidEvidence, match="^RULE_AMBIGUOUS$"):
+        mod._match_catalog_rule(rules, target, "POST")
+
+
+@pytest.mark.parametrize("ceiling", [None, 3599, True, "3600", 86401])
+def test_capture_requires_a_valid_catalog_ceiling(ceiling):
+    cat = catalog()
+    if ceiling is None:
+        del cat["payment"]["max_timeout_seconds"]
+    else:
+        cat["payment"]["max_timeout_seconds"] = ceiling
+    row = check(capture(), cat)["records"][0]
+    assert row["reason"] == "TIMEOUT_INVALID"
