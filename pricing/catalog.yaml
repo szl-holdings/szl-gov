@@ -12,19 +12,19 @@
 # Formatting is canonical yamlite: python tools/pricing_catalog.py fmt
 
 schema: szl.pricing-catalog/v1
-as_of: "2026-12-28T02:34:00Z"
+as_of: "2026-12-30T02:36:49Z"
 sources:
-  rules_export: pricing/snapshots/monetization-rules-2026-12-28.redacted.json
-  rules_export_note: Cloudflare API readback on 2026-12-28. Disabled expressions are withheld. Enabled expressions are compared verbatim.
+  rules_export: pricing/snapshots/monetization-rules-2026-12-30.redacted.json
+  rules_export_note: Read from the Cloudflare API for all three zones on 30 December 2026. Disabled predicates withheld. The 404 with code 10005 denotes a zone with no rules.
   change_log: pricing/snapshots/monetization-changes-2026-11-06.json
   change_log_note: "Three rules disabled between 2026-11-06T16:27:21Z and 16:27:25Z; each PATCH returned 200 and its before_enabled matched the export."
-  rules_checked_against: the Cloudflare API readback on 28 December 2026 and unsigned HTTP 402 responses from the three inference endpoints
+  rules_checked_against: the 30 December 2026 redacted Cloudflare API export
   catalog_url: "https://github.com/szl-holdings/szl-gov/blob/main/pricing/catalog.yaml"
   authority: The HTTP 402 PAYMENT-REQUIRED response from the gateway is authoritative. This file lists what the exported gateway rules charged at as_of; a rule edited in the Cloudflare dashboard after as_of is not reflected until the catalog is updated and regenerated.
   methods_basis:
-    explicit-post: The active rule selects POST explicitly. Unsigned POST requests to all three paths returned HTTP 402.
-  payment_evidence: The active Cloudflare rule and three x402 v2 payment challenges agree on the exact amount and recipient. The gateway reports USDC on Base.
-  wallet_change: "On 2026-11-12 at 11:27 AM ET (16:27 UTC), owner Stephen Lutar confirmed ownership of receiving wallet 0x7b133ef996852c223379d6d1245430300970291A (Base, eip155:8453, USDC). The current Cloudflare readback records that address on all 16 a-11-oy.com rules and both disabled a11oy.net rules. Historical snapshots were not modified."
+    explicit-post: The provider rule selects only POST on the exact chat path with an empty query.
+  payment_evidence: "The unsigned chat challenge matched the amount, recipient and Base USDC. A Worker fallback challenge is not proof of provider coverage."
+  wallet_change: "On 2026-11-12 at 11:27 AM ET (16:27 UTC), owner Stephen Lutar confirmed ownership of receiving wallet 0x7b133ef996852c223379d6d1245430300970291A (Base, eip155:8453, USDC). The earlier full Cloudflare readback recorded that address on all 16 a-11-oy.com rules and both disabled a11oy.net rules. Historical snapshots were not modified."
 policy:
   decided_by: owner
   decided_on: "2026-11-06"
@@ -63,15 +63,13 @@ zones:
       - szlholdings.com
 charged:
   - id: inference-completions-responses
-    surface: "chat, completions and responses"
+    surface: chat completions
     rule_id: "6babfd10032746f7863cda066d95125d"
     rule_description: "Completions/Responses - Nemotron Estate flagship (everyone, x402) [2026-11-06 leak fix]"
     zone: a-11-oy.com
     host: inference.a-11-oy.com
-    path_prefixes:
-      - /v1/completions
-      - /v1/responses
-      - /v1/chat/completions
+    path_exact: /v1/chat/completions
+    query_empty: true
     methods:
       - POST
     methods_basis: explicit-post
@@ -79,7 +77,7 @@ charged:
     scheme: exact
     amount_atomic: 20000
     exemption: none
-    expression: "(http.host eq \"inference.a-11-oy.com\" and (starts_with(http.request.uri.path, \"/v1/completions\") or starts_with(http.request.uri.path, \"/v1/responses\") or starts_with(http.request.uri.path, \"/v1/chat/completions\")) and http.request.method eq \"POST\")"
+    expression: "(http.host eq \"inference.a-11-oy.com\" and http.request.method eq \"POST\" and http.request.uri.path eq \"/v1/chat/completions\" and http.request.uri.query eq \"\")"
 inactive_rules:
   - rule_id: "5303c2e182cd4d8daf974838f0b14f86"
     zone: a-11-oy.com
@@ -247,11 +245,11 @@ free:
       - "https://a-11-oy.com/.well-known/security.txt"
       - "https://mcp.a-11-oy.com/.well-known/mcp.json"
 limits:
-  - This rule matches POST requests by path prefix. GET and OPTIONS are outside its scope. Check the live payment request before paying.
+  - Only POST to the exact chat path with an empty query matches the provider rule. Do not pay Worker challenges on other paths.
   - No paid request was submitted. Origin access and successful inference after payment remain unverified.
   - "Eligibility: Cloudflare's Monetization Gateway requires buyers and sellers to be based in the United States."
   - A payment request does not establish settlement or revenue.
 presentation:
   manifest_url: "https://a-11-oy.com/.well-known/x402-pricing.json"
-  as_of_human: "2026-12-28 02:34 UTC"
-  page_intro: The gateway requests USDC on Base for POST requests to the inference host. An unpaid request returned HTTP 402 on each of the three paths below.
+  as_of_human: "2026-12-30 02:36 UTC"
+  page_intro: The provider rule covers only POST /v1/chat/completions with an empty query. Paid delivery remains unverified.

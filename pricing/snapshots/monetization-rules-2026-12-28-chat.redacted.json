@@ -1,0 +1,187 @@
+{
+ "a-11-oy.com": {
+  "status": 200,
+  "result": {
+   "rules": [
+    {
+     "id": "5303c2e182cd4d8daf974838f0b14f86",
+     "enabled": false,
+     "description": "Verified bot traffic (x402) - non-API (competitive)",
+     "expression": "<disabled predicate withheld>",
+     "price": "100000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "94dc6d8169a84173bf0005bea66e50eb",
+     "enabled": false,
+     "description": "Premium API mesh/frontier (bots)",
+     "expression": "<disabled predicate withheld>",
+     "price": "50000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "b8026fdb4f0d42c6ba734ddd77e75644",
+     "enabled": false,
+     "description": "Premium attest/ledger APIs (bots)",
+     "expression": "<disabled predicate withheld>",
+     "price": "25000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "d25c5164dc994ce58bb4c9ff2e696c9f",
+     "enabled": false,
+     "description": "Experimental surfaces (bots)",
+     "expression": "<disabled predicate withheld>",
+     "price": "10000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "85bd68e05db3411695fdd5b5f72ede29",
+     "enabled": false,
+     "description": "Agent access - experimental surfaces (everyone, x402)",
+     "expression": "<disabled predicate withheld>",
+     "price": "10000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "e610a927dc324675a56448d7341d6d5d",
+     "enabled": false,
+     "description": "MCP tool calls - doctrine-governed (verified bots)",
+     "expression": "<disabled predicate withheld>",
+     "price": "50000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "2dac25fc6eb445d080d081141c6ffda5",
+     "enabled": false,
+     "description": "MCP tool calls - doctrine-governed (everyone, x402)",
+     "expression": "<disabled predicate withheld>",
+     "price": "10000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "dda0725a501e4974a411964146d3af73",
+     "enabled": false,
+     "description": "Model inference - estate-trained models (verified bots)",
+     "expression": "<disabled predicate withheld>",
+     "price": "100000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "ceb0b09132634f44a6ce4abb05855ebb",
+     "enabled": false,
+     "description": "Model inference - estate-trained models (everyone, x402)",
+     "expression": "<disabled predicate withheld>",
+     "price": "50000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "41cee0f88822411baf864bb54e8b4727",
+     "enabled": false,
+     "description": "Doctrine chat - Nemotron Estate flagship (everyone, x402)",
+     "expression": "<disabled predicate withheld>",
+     "price": "20000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "49b73ff270374852bb0702d150893b2b",
+     "enabled": false,
+     "description": "Acoustic validation ($0.05, everyone)",
+     "expression": "<disabled predicate withheld>",
+     "price": "50000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "a36a6d9287da4cbc977ec23381c9c3b2",
+     "enabled": false,
+     "description": "Dataset access API ($0.10, everyone)",
+     "expression": "<disabled predicate withheld>",
+     "price": "100000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "846c3eed8529415699b3305131f88ad6",
+     "enabled": false,
+     "description": "Living Anatomy API ($0.05, everyone)",
+     "expression": "<disabled predicate withheld>",
+     "price": "50000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "fb9e3c84e7684f3481ea4fc626ccc827",
+     "enabled": false,
+     "description": "Second Brain retrieval API ($0.03, everyone)",
+     "expression": "<disabled predicate withheld>",
+     "price": "30000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "6babfd10032746f7863cda066d95125d",
+     "enabled": true,
+     "description": "Completions/Responses - Nemotron Estate flagship (everyone, x402) [2026-11-06 leak fix]",
+     "expression": "(http.host eq \"inference.a-11-oy.com\" and http.request.method eq \"POST\" and http.request.uri.path eq \"/v1/chat/completions\" and http.request.uri.query eq \"\")",
+     "price": "20000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "8f6c7d526b7c4a42a1075671898474b9",
+     "enabled": false,
+     "description": "Evidence snapshot ($1.00, everyone, x402) [2026-11-12]",
+     "expression": "<disabled predicate withheld>",
+     "price": "1000000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    }
+   ]
+  }
+ },
+ "a11oy.net": {
+  "status": 200,
+  "result": {
+   "rules": [
+    {
+     "id": "56a204859a924e75890dd81776554b02",
+     "enabled": false,
+     "description": "Verified bot traffic (x402) - non-experiment paths only",
+     "expression": "<disabled predicate withheld>",
+     "price": "1000000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    },
+    {
+     "id": "a539c1edbd2f49b5bbb7d2b5bc4de466",
+     "enabled": false,
+     "description": "Proof experimental endpoints (bots)",
+     "expression": "<disabled predicate withheld>",
+     "price": "10000",
+     "scheme": "exact",
+     "address": "0x7b133ef996852c223379d6d1245430300970291A"
+    }
+   ]
+  }
+ },
+ "szlholdings.com": {
+  "status": 404,
+  "errors": [
+   {
+    "code": 10005,
+    "message": "payment rule not found"
+   }
+  ]
+ }
+}

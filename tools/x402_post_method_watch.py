@@ -16,7 +16,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 _CONTRACT = Path(__file__).resolve().with_name("x402_challenge_receipt.py")
@@ -46,16 +46,14 @@ def _verify_402(header: str, url: str, catalog: dict, observed_at: str) -> str:
     """Validate observed POST terms against the POST-priced public reference.
 
     The dated catalog records public prices but does not itself establish
-    whether POST is charged. A matching *observed* POST 402 establishes that.
+    whether payment occurred. A matching POST 402 is only a challenge.
     """
     if not isinstance(header, str) or not 0 < len(header) <= MAX_HEADER:
         return "HEADER_MISSING_OR_OVERSIZED"
     try:
-        observed = witness._timestamp(observed_at)
-        as_of = witness._timestamp(catalog["as_of"])
-        if observed < as_of or observed - as_of > timedelta(days=7):
-            return "CATALOG_STALE_OR_FUTURE"
         target = witness._request_target(url)
+        if witness._inference_post_policy(catalog, target, observed_at) != "post_only":
+            return "UNEXPECTED_EXCLUDED_POST_RESPONSE"
         rule = witness._match_catalog_rule(catalog, target, "POST")
         if rule.get("audience") != "everyone":
             return "AUDIENCE_NEEDS_PROVIDER_PROOF"
@@ -78,18 +76,34 @@ def _verify_402(header: str, url: str, catalog: dict, observed_at: str) -> str:
         if witness._atomic(offer.get("amount")) != witness._atomic(rule["amount_atomic"]):
             return "PRICE_DRIFT"
         timeout = offer.get("maxTimeoutSeconds")
-        if type(timeout) is not int or not 1 <= timeout <= 86400:
+        if not witness._valid_timeout(timeout, payment):
             return "TIMEOUT_INVALID"
         if not isinstance(offer.get("extra"), dict):
             return "EXTRA_INVALID"
         return "CHALLENGE_CATALOG_MATCH"
-    except (witness.InvalidEvidence, KeyError, ValueError, TypeError):
+    except witness.InvalidEvidence as exc:
+        return exc.code if exc.code == "CATALOG_STALE_OR_FUTURE" else "CHALLENGE_INVALID"
+    except (KeyError, ValueError, TypeError):
         return "CHALLENGE_INVALID"
+
+
+def _worker_challenge(headers):
+    """Inspect all guard markers without storing their values in the receipt."""
+    return any(
+        key.lower() == "x-szl-guard" and any(part.strip().lower().startswith("pay:") for part in value.split(","))
+        for key, value in headers.items()
+    )
 
 
 def observe(name, url, *, opener, catalog, observed_at):
     row = {"surface": name, "method": "POST", "http_status": None,
            "state": "BLOCKED", "reason": "TRANSPORT_UNAVAILABLE"}
+    try:
+        policy = witness._inference_post_policy(catalog, witness._request_target(url), observed_at)
+    except witness.InvalidEvidence as exc:
+        row["reason"] = exc.code
+        return row
+    row["expected"] = policy
     request = urllib.request.Request(
         url, method="POST", data=INVALID_BODY,
         headers={"Content-Type": "application/json",
@@ -113,12 +127,22 @@ def observe(name, url, *, opener, catalog, observed_at):
             row["reason"] = "REDIRECT_OR_TARGET_DRIFT"
         elif response.headers.get("cf-mitigated"):
             row["reason"] = "EDGE_CHALLENGE_UNAVAILABLE"
+        elif _worker_challenge(response.headers):
+            row["reason"] = "WORKER_PAYMENT_CHALLENGE"
+        elif policy == "excluded":
+            if status == 404 and not any(k.lower() == "payment-required" for k in response.headers):
+                row["state"], row["reason"] = "PASS", "NO_POST_ROUTE_OR_CHALLENGE"
+            else:
+                row["reason"] = "UNEXPECTED_EXCLUDED_POST_RESPONSE"
         elif status != 402:
             row["reason"] = "POST_PAYMENT_CHALLENGE_UNAVAILABLE"
         else:
-            row["reason"] = _verify_402(
-                response.headers.get("PAYMENT-REQUIRED", ""),
-                url, catalog, observed_at)
+            try:
+                encoded = witness._payment_header(response.headers, MAX_HEADER)
+            except witness.InvalidEvidence as exc:
+                row["reason"] = exc.code
+                return row
+            row["reason"] = _verify_402(encoded or "", url, catalog, observed_at)
             if row["reason"] == "CHALLENGE_CATALOG_MATCH":
                 row["state"] = "PASS"
         return row
@@ -140,7 +164,9 @@ def snapshot(*, opener, catalog_bytes: bytes, observed_at: str, source_revision:
         "schema": SCHEMA, "observed_at": observed_at,
         "source_revision": source_revision if SHA40.fullmatch(source_revision) else "UNOBSERVED_LOCAL",
         "catalog_sha256": hashlib.sha256(catalog_bytes).hexdigest(),
-        "scope": "UNSIGNED_INVALID_BODY_POST_CHALLENGES_ONLY",
+        "scope": ("UNSIGNED_INVALID_BODY_POST_POLICY_ONLY"
+                  if any(r.get("expected") == "excluded" for r in rows)
+                  else "UNSIGNED_INVALID_BODY_POST_CHALLENGES_ONLY"),
         "catalog_reference_method": "POST",
         "status": "POST_CHALLENGES_OBSERVED" if all(r["state"] == "PASS" for r in rows) else "FAIL_CLOSED",
         "authorization": "UNVERIFIED", "origin_fulfillment": "UNVERIFIED",
@@ -172,7 +198,7 @@ def main(argv=None):
             raise witness.InvalidEvidence("OUTPUT_SYMLINK")
         witness._atomic_write(args.output, (json.dumps(result, sort_keys=True, indent=2) + "\n").encode())
         print(f"{result['status']}: {sum(r['state']=='PASS' for r in result['requests'])}/{len(TARGETS)}"
-              " unsigned POST 402 challenges; settlement=UNVERIFIED revenue=NO_CLAIM")
+              " unsigned POST policy checks; settlement=UNVERIFIED revenue=NO_CLAIM")
         return 0 if result["status"] == "POST_CHALLENGES_OBSERVED" else 2
     except (OSError, witness.InvalidEvidence) as exc:
         code = exc.code if isinstance(exc, witness.InvalidEvidence) else "IO_UNAVAILABLE"

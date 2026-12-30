@@ -7,7 +7,7 @@
   "read_first": "DRAFT lookup keys only. No Stripe price id, product id, secret key or webhook secret. create is false on every row. Do not create these prices until the card is approved. Stripe transform_quantity.divide_by rounds to an integer before pricing, so dividing raw tokens by 1000000 against the per-1M unit amount would bill a short call as a full million tokens. Use per_token_unit_amount_decimal, or debit atomic units in the ledger.",
   "source": {
     "price_table": "pricing/price-table.yaml",
-    "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+    "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
     "generator": "szl-gov tools/price_table.py"
   },
   "prices": [
@@ -35,7 +35,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -63,7 +63,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -91,7 +91,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -119,7 +119,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -147,7 +147,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -175,7 +175,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -203,7 +203,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -231,7 +231,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -259,7 +259,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -287,7 +287,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -315,7 +315,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -343,7 +343,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -362,7 +362,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -381,7 +381,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     },
@@ -400,7 +400,7 @@
         "status": "DRAFT",
         "approval": "not-approved",
         "price_table_schema": "szl.price-table/v1",
-        "price_table_sha256": "eefba690df3b2a4ea034e3b65ae75185416959db91262fb22899c57ebc67c715",
+        "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
         "do_not_create": "true"
       }
     }

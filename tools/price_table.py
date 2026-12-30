@@ -46,7 +46,7 @@ ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
 TIER_ID = re.compile(r"[a-z][a-z0-9_]*")
 PACK_ID = re.compile(r"[a-z0-9-]+")
 ENTRY_ID = re.compile(r"[a-z0-9-]+")
-DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+AS_OF = re.compile(r"\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\dZ)?")
 COMPONENTS = ("input_uncached", "input_cached", "output")
 ROLES = frozenset({"floor", "other-per-call"})
 FORBIDDEN_KEYS = frozenset({
@@ -84,8 +84,8 @@ TIER_KEYS = frozenset({
 PACK_KEYS = frozenset({"id", "amount_atomic"})
 CATALOG_PRICE_KEYS = frozenset({"id", "amount_atomic", "scheme", "role"})
 CATALOG_FIELDS = (
-    "rule_id", "rule_description", "zone", "host", "path_prefixes", "methods",
-    "audience", "expression",
+    "rule_id", "rule_description", "zone", "host", "path_prefixes", "path_exact",
+    "query_empty", "methods", "audience", "expression",
 )
 TABLE_FIELDS = ("price", "address", "scheme")
 
@@ -158,7 +158,8 @@ def validate_table(table: dict) -> None:
           and _bool(table["deployed"], "deployed") is False
           and _bool(table["values_approved"], "values_approved") is False,
           "v1 cannot be published, deployed, or marked approved")
-    _need(DATE.fullmatch(_text(table["as_of"], "as_of")) is not None, "as_of must be YYYY-MM-DD")
+    _need(AS_OF.fullmatch(_text(table["as_of"], "as_of")) is not None,
+          "as_of must be YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ")
     _text(table["card"], "card")
     _text(table["plan"], "plan")
     _need(table["currency"] == "USD", "currency must be USD")
@@ -517,6 +518,20 @@ def authorization_quote(tier: dict, table: dict, *, off_peak: bool) -> dict:
     return quote
 
 
+def _route_fields(entry: dict) -> dict:
+    """Preserve the catalog matcher without widening exact paths into prefixes."""
+    if "path_exact" in entry or "query_empty" in entry:
+        _need("path_prefixes" not in entry, "cannot combine exact and prefix paths")
+        path = _text(entry.get("path_exact"), "path_exact")
+        _need(path.startswith("/") and "?" not in path and "#" not in path,
+              "path_exact must be an absolute path without query or fragment")
+        _need(entry.get("query_empty") is True, "exact routes require query_empty: true")
+        return {"path_exact": path, "query_empty": True}
+    prefixes = entry.get("path_prefixes")
+    _need(type(prefixes) is list and prefixes, "expected path_prefixes or an exact route")
+    return {"path_prefixes": list(prefixes)}
+
+
 def _rule_parameters(entry: dict, row: dict, table: dict) -> dict:
     return {
         "catalog_id": entry["id"],
@@ -526,7 +541,7 @@ def _rule_parameters(entry: dict, row: dict, table: dict) -> dict:
         "rule_description": entry["rule_description"],
         "zone": entry["zone"],
         "host": entry["host"],
-        "path_prefixes": list(entry["path_prefixes"]),
+        **_route_fields(entry),
         "methods": list(entry["methods"]),
         "audience": entry["audience"],
         "expression": entry["expression"],
@@ -632,7 +647,9 @@ def build_gateway_rules(table: dict, catalog: dict, table_sha: str, catalog_sha:
             "catalog_sha256": catalog_sha,
             "generator": "szl-gov tools/price_table.py",
             "fields_from_price_table": list(TABLE_FIELDS),
-            "fields_read_from_catalog": list(CATALOG_FIELDS),
+            "fields_read_from_catalog": [
+                key for key in CATALOG_FIELDS if any(key in entry for entry in catalog["charged"])
+            ],
         },
         "payment": {
             "protocol": table["payment"]["protocol"],

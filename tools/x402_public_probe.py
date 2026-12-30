@@ -21,6 +21,7 @@ import x402_challenge_receipt as contract
 SCHEMA = "szl.x402-live-public-challenge/v1"
 MAX_URLS = 8
 MAX_HEADER_CHARS = 131_072
+_INVALID_HEADER = object()
 ACCESS_STOP_CODES = frozenset((401, 403, 429))
 
 
@@ -86,15 +87,16 @@ def _response_code_and_header(opener, url):
         with opener.open(req, timeout=12) as response:
             code, headers = response.status, response.headers
     except urllib.error.HTTPError as exc:
-        code, headers = exc.code, exc.headers
+        with exc:
+            code, headers = exc.code, exc.headers
     if type(code) is not int:
         return None, None
-    header = headers.get("PAYMENT-REQUIRED") if headers else None
-    if header is not None and (
-        not isinstance(header, str) or len(header) > MAX_HEADER_CHARS
-    ):
-        return code, "HEADER_OVER_BUDGET"
-    return code, header
+    if code != 402 or headers is None:
+        return code, None
+    try:
+        return code, contract._payment_header(headers, MAX_HEADER_CHARS)
+    except contract.InvalidEvidence:
+        return code, _INVALID_HEADER
 
 
 def observe(catalog, urls, *, opener=None, now=None):
@@ -119,8 +121,8 @@ def observe(catalog, urls, *, opener=None, now=None):
                 row["reason"] = "HTTP_" + str(code) + "_STOP"
             elif code != 402:
                 row["reason"] = "NOT_402"
-            elif header == "HEADER_OVER_BUDGET":
-                row["reason"] = "HEADER_BYTE_BUDGET"
+            elif header is _INVALID_HEADER:
+                row["reason"] = "CHALLENGE_HEADER_INVALID"
             elif not header:
                 row["reason"] = "PAYMENT_REQUIRED_HEADER_MISSING"
             else:
