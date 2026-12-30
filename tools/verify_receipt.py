@@ -78,8 +78,8 @@ def main(argv=None) -> int:
         return 1
     try:
         statement = R.dsse_verify(env, pk)
-    except (ValueError, KeyError, TypeError, AttributeError):
-        print("FAIL: signature_invalid")
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"FAIL: {error}")   # OPS72 patch: named refusal reason, not a bare label
         return 1
     if (not isinstance(statement, dict) or env.get("payloadType") != R.MEDIA_TYPE
             or statement.get("_type") != R.STATEMENT_TYPE
@@ -89,12 +89,24 @@ def main(argv=None) -> int:
         return 1
 
     pred = statement["predicate"]
-    print("VERIFY: PASS (offline)")
+    _v = R.LAST_VERIFICATION
+    _skips = [s for s in _v["signatures"] if s["result"].startswith("SKIPPED")]
+    if _skips:
+        print("VERIFY: PARTIAL (offline) - signature by the supplied key valid; NOT checked (no key held):")
+        for s in _skips:
+            # unauthenticated metadata: repr, so it cannot print lines of its own
+            print(f"  skipped:   alg={s['alg']!r} keyid={s['keyid']!r} reason={s['result']}")
+        print("  note: PARTIAL is not full verification; verify again with each other signer's key to complete")
+    else:
+        print("VERIFY: PASS (offline)")
+    if _v.get("legacy_mode"):
+        print("  note: legacy no-alg envelope verified in disclosed legacy mode (ed25519 only)")
     print(f"  predicateType: {statement['predicateType']}")
     print(f"  action:        {pred.get('action')}")
     print(f"  truth_state:   {pred.get('truth_state')}")
     print(f"  completeness:  {pred.get('completeness')}")
-    print(f"  keyid:         {env['signatures'][0].get('keyid')}")
+    _verified_keyid = next(s["keyid"] for s in _v["signatures"] if s["result"] == "VALID")
+    print(f"  keyid:         {_verified_keyid}")
     if pred.get("completeness") != "COMPLETE":
         print("  note: evidence obligations unmet; this receipt does not assert PASS")
 
