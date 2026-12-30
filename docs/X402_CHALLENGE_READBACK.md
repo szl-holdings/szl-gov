@@ -1,6 +1,6 @@
 # x402 v2 challenge witness (offline, fail-closed)
 
-## Current contract as of 28 December 2026
+## Current contract as of 30 December 2026
 
 The GET-only workflow expects 200 without a payment challenge on the product
 and proof homepages. For each route below, it expects 405 without a payment
@@ -21,7 +21,10 @@ python3 -I -B tools/x402_post_method_watch.py --execute --output post-result.jso
 ~~~
 
 The current POST tool rejects Worker payment challenges, even when the amount matches.
-The 18:52 UTC observation still showed such challenges on the two excluded routes.
+The 30 December 2026 02:40 UTC unsigned check matched the exact chat offer.
+Both excluded routes returned HTTP 404 without a payment challenge. This
+replaces the 28 December observation of Worker prompts on those routes.
+The unsigned check does not establish payment, fulfillment or settlement.
 The chat check compares the live offer to the exact query-free POST rule, including its
 recipient, amount, asset, network and resource. Neither check authorizes a
 payment or verifies fulfillment. A catalog older than seven days needs a fresh

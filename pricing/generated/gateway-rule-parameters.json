@@ -7,9 +7,9 @@
   "read_first": "DRAFT. Do not PATCH Cloudflare. The floor block is today's exact per-call price and stays in force. The upto block is generated and not-yet-applied. Gateway support for scheme upto on this route is UNKNOWN.",
   "source": {
     "price_table": "pricing/price-table.yaml",
-    "price_table_sha256": "ce0e5f57f5994fd33d64dac6c93b3f4e754aa1321e67811fac03719c55a2f369",
+    "price_table_sha256": "b0854ef9ee2b168ddd26f74d075d77f9039a2e117b6148c4dc5e8ece9cbb9946",
     "catalog": "pricing/catalog.yaml",
-    "catalog_sha256": "3f9e99ff96f29a9fdb043e14ae1126f9b6124d49241bbd2adca159624ade4184",
+    "catalog_sha256": "984c05034f0f00aeebfb7e48910fbf298391c216dc470d7ea2ed6ed106ace7fd",
     "generator": "szl-gov tools/price_table.py",
     "fields_from_price_table": [
       "price",

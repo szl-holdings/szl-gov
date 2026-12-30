@@ -49,10 +49,10 @@ Today these exit 0, 2, 0, 3, 6 and 0. Rebuilt ledgers are byte-identical to the 
 (`tests/test_ledgers_reproducible.py`).
 
 Per-call (x402) prices live in one place, [`pricing/catalog.yaml`](pricing/README.md). Use these offline
-checks to compare the catalog with the reconstructed December 28 provider state and verify the generated files:
+checks to compare the catalog with the December 30 provider export and verify the generated files:
 
 ```bash
-python3 tools/pricing_catalog.py check --rules pricing/snapshots/monetization-rules-2026-12-28-chat.redacted.json
+python3 tools/pricing_catalog.py check --rules pricing/snapshots/monetization-rules-2026-12-30.redacted.json
 python3 tools/pricing_catalog.py generate --check   # manifest, /pricing table, README snippets
 ```
 

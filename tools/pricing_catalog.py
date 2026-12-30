@@ -465,7 +465,44 @@ def redact_expression(expression: str) -> str:
     return redacted
 
 
+def parse_snapshot_json(text: str):
+    def hook(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise CatalogError("Duplicate object key")
+            result[key] = value
+        return result
+
+    def constant(_):
+        raise CatalogError("Invalid numeric constant")
+
+    try:
+        return json.loads(text, object_pairs_hook=hook, parse_constant=constant, parse_float=constant)
+    except CatalogError:
+        raise
+    except (ValueError, TypeError, RecursionError):
+        raise CatalogError("Invalid snapshot JSON") from None
+
+
+def validate_rule_identity(rule: dict, seen: set[str]) -> None:
+    if not isinstance(rule, dict) or set(rule) != RULE_KEYS:
+        raise CatalogError("export fields differ from the catalog model")
+    rule_id = rule["id"]
+    if not isinstance(rule_id, str) or not re.fullmatch(r"[0-9a-f]{32}", rule_id):
+        raise CatalogError("Invalid rule identifier")
+    if not isinstance(rule["enabled"], bool):
+        raise CatalogError("Invalid rule enabled flag")
+    price = rule["price"]
+    if not isinstance(price, str) or not re.fullmatch(r"(?:0|[1-9][0-9]*)", price):
+        raise CatalogError("Invalid rule price")
+    if rule_id in seen:
+        raise CatalogError("Duplicate rule identifier")
+    seen.add(rule_id)
+
+
 def redact_snapshot(snapshot: dict) -> dict:
+    snapshot_rules(snapshot)
     out = copy.deepcopy(snapshot)
     for entry in out.values():
         for rule in (entry.get("result") or {}).get("rules") or []:
@@ -480,18 +517,18 @@ def snapshot_rules(snapshot: dict) -> dict:
     zones = {}
     for zone, entry in snapshot.items():
         status = entry.get("status") if isinstance(entry, dict) else None
-        if status == 200 and not entry.get("errors"):
-            rules = (entry.get("result") or {}).get("rules")
+        if type(status) is int and status == 200 and not entry.get("errors"):
+            result = entry.get("result")
+            rules = result.get("rules") if isinstance(result, dict) else None
             if not isinstance(rules, list):
                 raise CatalogError(f"{zone}: export has no rules list")
+            seen = set()
             for rule in rules:
-                extra = set(rule) - RULE_KEYS
-                missing = RULE_KEYS - set(rule)
-                if extra or missing:
-                    raise CatalogError(f"{zone}/{rule.get('id')}: export fields differ from the catalog model "
-                                       f"(extra {sorted(extra)}, missing {sorted(missing)})")
+                validate_rule_identity(rule, seen)
             zones[zone] = copy.deepcopy(rules)
-        elif status == 404 and [e.get("code") for e in entry.get("errors") or []] == [10005]:
+        elif (type(status) is int and status == 404 and entry.get("result") is None
+              and isinstance(entry.get("errors"), list) and len(entry["errors"]) == 1
+              and isinstance(entry["errors"][0], dict) and entry["errors"][0].get("code") == 10005):
             zones[zone] = []
         else:
             raise CatalogError(f"{zone}: export failed (status {status}); cannot verify")
@@ -987,7 +1024,7 @@ def replace_marked_region(text: str, fragment: str) -> str:
 # CLI.
 # ---------------------------------------------------------------------------
 def _read_json(path: Path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    return parse_snapshot_json(path.read_text(encoding="utf-8"))
 
 
 def main(argv=None) -> int:

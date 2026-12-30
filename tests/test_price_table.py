@@ -449,8 +449,8 @@ def test_cli_reports_drift_and_unreadable_input(tmp_path, catalog):
 
 def test_chat_floor_matches_the_only_enabled_snapshot_rule():
     table, catalog = pt.load_table(), pc.load_catalog()
-    assert table["as_of"] == catalog["as_of"] == "2026-12-28T02:53:15Z"
-    snapshot = "pricing/snapshots/monetization-rules-2026-12-28-chat.redacted.json"
+    assert table["as_of"] == catalog["as_of"] == "2026-12-30T02:36:49Z"
+    snapshot = "pricing/snapshots/monetization-rules-2026-12-30.redacted.json"
     assert catalog["sources"]["rules_export"] == snapshot
     zones = pc.snapshot_rules(json.loads((ROOT / snapshot).read_text(encoding="utf-8")))
     active, = [item for rules in zones.values() for item in rules if item["enabled"]]

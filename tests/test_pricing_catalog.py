@@ -480,3 +480,64 @@ def test_current_catalog_rejects_drift(change):
     else:
         rule(snapshot, CHAT)["enabled"] = True
     assert pc.check(c, snapshot, None)
+
+
+@pytest.mark.parametrize("raw", [
+    '{"a":1,"a":2}', '{"outer":{"inner":1,"inner":2}}',
+    r'{"\u0041":1,"A":2}', '{"val":NaN}', '{"val":Infinity}', '{"val":1e400}', '{invalid',
+])
+def test_reject_ambiguous_snapshot_json(raw):
+    with pytest.raises(pc.CatalogError):
+        pc.parse_snapshot_json(raw)
+
+
+def test_parse_no_logging(caplog):
+    with pytest.raises(pc.CatalogError) as exc:
+        pc.parse_snapshot_json('{"private-name":1,"private-name":2}')
+    assert "private-name" not in str(exc.value)
+    assert "private-name" not in caplog.text
+    assert pc.parse_snapshot_json('{"enabled":true,"price":"20000"}') == {"enabled": True, "price": "20000"}
+
+
+@pytest.mark.parametrize("patch", [
+    {"enabled": 1}, {"enabled": "false"}, {"price": "020000"}, {"price": "0.02"},
+    {"price": 20000}, {"price": "-1"}, {"id": "B" * 32}, {"id": "b" * 31}, {"id": None},
+])
+def test_reject_invalid_rule_before_recording_identity(patch):
+    entry = {"id": "b" * 32, "price": "20000", "enabled": True, "scheme": "exact",
+             "description": "test", "address": "test", "expression": "true"}
+    seen = set()
+    with pytest.raises(pc.CatalogError):
+        pc.validate_rule_identity({**entry, **patch}, seen)
+    assert not seen
+    pc.validate_rule_identity(entry, seen)
+    assert seen == {entry["id"]}
+    with pytest.raises(pc.CatalogError, match="Duplicate rule identifier"):
+        pc.validate_rule_identity(entry, seen)
+
+
+def test_duplicate_rule_rejected_before_change_log_and_redaction(snapshot):
+    rules = snapshot["a-11-oy.com"]["result"]["rules"]
+    rules.append({**rules[0], "enabled": False})
+    for reader in (pc.snapshot_rules, pc.redact_snapshot):
+        with pytest.raises(pc.CatalogError, match="Duplicate rule identifier"):
+            reader(snapshot)
+
+
+def test_failed_zone_cannot_hide_a_rule_list(snapshot):
+    snapshot["a-11-oy.com"].update(status=404, errors=[{"code": 10005}])
+    with pytest.raises(pc.CatalogError, match="export failed"):
+        pc.snapshot_rules(snapshot)
+
+
+def test_current_export_has_exactly_one_active_rule():
+    catalog = pc.load_catalog()
+    path = ROOT / catalog["sources"]["rules_export"]
+    zones = pc.snapshot_rules(pc.parse_snapshot_json(path.read_text(encoding="utf-8")))
+    assert {zone: len(rows) for zone, rows in zones.items()} == {
+        "a-11-oy.com": 16, "a11oy.net": 2, "szlholdings.com": 0,
+    }
+    active, = [r for rows in zones.values() for r in rows if r["enabled"]]
+    assert (active["id"], active["price"], active["scheme"]) == (INFERENCE, "20000", "exact")
+    assert all(r["enabled"] or r["expression"] == "<disabled predicate withheld>"
+               for rows in zones.values() for r in rows)
